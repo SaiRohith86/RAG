@@ -7,7 +7,7 @@ from typing import Dict, Iterator, List, Optional, Tuple
 import httpx
 
 from backend.app.config import Settings, get_settings
-from backend.app.services.embeddings import ProviderError
+from backend.app.services.embeddings import ProviderError, raise_if_quota
 
 log = logging.getLogger(__name__)
 
@@ -204,6 +204,9 @@ class OpenAICompatibleProvider(LLMProvider):
                            json=self._payload(messages, False, temperature), timeout=self.timeout)
             r.raise_for_status()
         except httpx.HTTPStatusError as exc:
+            # Free-tier quota/rate limit -> friendly shutdown message, never
+            # the raw provider body (and never anything about the API key).
+            raise_if_quota(exc.response.status_code, exc.response.text)
             raise ProviderError(f"LLM API error {exc.response.status_code}: {exc.response.text[:200]}") from exc
         except httpx.HTTPError as exc:
             raise ProviderError(f"Cannot reach LLM API at {self.base}: {exc}") from exc
@@ -215,14 +218,23 @@ class OpenAICompatibleProvider(LLMProvider):
             with httpx.stream("POST", f"{self.base}/chat/completions", headers=self._headers(),
                               json=self._payload(messages, True, temperature), timeout=self.timeout) as r:
                 if r.status_code >= 400:
-                    raise ProviderError(f"LLM API error {r.status_code}: {r.read().decode('utf-8', 'ignore')[:200]}")
+                    body = r.read().decode("utf-8", "ignore")
+                    raise_if_quota(r.status_code, body)
+                    raise ProviderError(f"LLM API error {r.status_code}: {body[:200]}")
                 for line in r.iter_lines():
                     if not line.startswith("data:"):
                         continue
                     data = line[5:].strip()
                     if data == "[DONE]":
                         break
-                    delta = json.loads(data)["choices"][0].get("delta", {}).get("content") or ""
+                    payload = json.loads(data)
+                    if payload.get("error"):
+                        err = payload["error"]
+                        err_text = err.get("message", "") if isinstance(err, dict) else str(err)
+                        err_code = err.get("code") if isinstance(err, dict) else None
+                        raise_if_quota(429 if str(err_code) == "429" else 0, f"{err_code} {err_text}")
+                        raise ProviderError("LLM API error during streaming")
+                    delta = payload["choices"][0].get("delta", {}).get("content") or ""
                     piece = filt.feed(delta)
                     if piece:
                         yield piece

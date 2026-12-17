@@ -32,9 +32,12 @@ def test_register_login_and_roles(client, admin_headers):
     assert r.status_code == 201, r.text
     assert r.json()["user"]["role"] == "user"  # admin already exists -> normal user
     headers = login(client, email, "Password123")
-    # normal users cannot upload or see traces
-    files = {"files": ("a.txt", b"hello world", "text/plain")}
-    assert client.post("/api/documents", files=files, headers=headers).status_code == 403
+    # normal users upload into their own private workspace (not shared),
+    # but still cannot see admin traces
+    files = {"files": ("a.txt", b"hello world, private workspace", "text/plain")}
+    r = client.post("/api/documents", files=files, headers=headers)
+    assert r.status_code == 202, r.text
+    assert r.json()[0]["owner_id"] is not None
     assert client.get("/api/admin/traces", headers=headers).status_code == 403
     # but can list documents
     assert client.get("/api/documents", headers=headers).status_code == 200

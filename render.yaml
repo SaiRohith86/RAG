@@ -5,12 +5,10 @@ services:
   - type: web
     name: enterprise-rag
     runtime: docker
-    plan: starter            # needs a paid plan for the persistent disk; see README for the free option
+    plan: free               # free demo: sleeps when idle, disk is ephemeral (data wiped on restart/deploy)
     healthCheckPath: /health
-    disk:
-      name: rag-data
-      mountPath: /app/data
-      sizeGB: 1
+    # No persistent disk on the free plan. For real use switch to plan: starter
+    # and add a disk mounted at /app/data (see README).
     envVars:
       - key: ENVIRONMENT
         value: production
@@ -24,14 +22,33 @@ services:
         sync: false
       - key: CORS_ORIGINS
         sync: false          # e.g. https://enterprise-rag.onrender.com
+      # Public demo: testers register and get a private workspace.
+      # PUBLIC_DEMO is the explicit opt-in production requires for this.
       - key: ALLOW_REGISTRATION
+        value: "true"
+      - key: PUBLIC_DEMO
+        value: "true"
+      - key: MAX_DOCUMENTS_PER_USER
+        value: "25"
+      # Manual kill switch: set to "true" in Render > Environment to shut
+      # the demo down instantly (chat/registration 503 with a shutdown
+      # message); set back to "false" to reopen. Never goes paid: if the
+      # Groq free quota runs out, users see a shutdown message instead.
+      - key: DEMO_SHUTDOWN
         value: "false"
+      # Optional owner alerts: add ALERT_WEBHOOK_URL in Render > Environment
+      # to get a JSON POST on quota/shutdown (also logged + in admin Audit
+      # tab, throttled to once/hour). Leave unset for log/audit only.
+      # Stricter than the app default (20) so a few testers cannot burn
+      # the shared Groq free quota in minutes.
+      - key: CHAT_RATE_LIMIT_PER_MINUTE
+        value: "10"
       - key: LLM_PROVIDER
         value: openai
       - key: OPENAI_BASE_URL
         value: https://api.groq.com/openai/v1
       - key: OPENAI_MODEL
-        value: llama-3.1-8b-instant
+        value: openai/gpt-oss-20b   # llama-3.1-8b-instant was retired on Groq free tier 2026-08-16
       - key: OPENAI_API_KEY
         sync: false
       - key: EMBEDDING_PROVIDER

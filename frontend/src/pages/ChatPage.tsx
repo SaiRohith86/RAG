@@ -5,11 +5,11 @@ import { Toasts, useToasts } from "../components/Toast";
 import { useAuth } from "../auth";
 import { ChatIcon, CloseIcon, PlusIcon, SendIcon, StopIcon, TrashIcon } from "../components/Icons";
 
+// Shown only when no indexed documents are visible to this user; once
+// documents exist, suggestions are derived from those (scoped) documents.
 const SUGGESTIONS = [
-  "Summarise the key points of the uploaded documents",
-  "What does the attention paper say about multi-head attention?",
-  "How does Tesla make money?",
-  "Compare Nvidia's and Microsoft's main business segments",
+  "Summarise the key points of my documents",
+  "What are the main topics covered in my documents?",
 ];
 
 function linkCitations(text: string): string {
@@ -335,7 +335,7 @@ export default function ChatPage() {
                         <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[15px] text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
                           <div className="font-semibold">Not found in your documents</div>
                           <p className="mt-0.5 text-sm">{m.content}</p>
-                          <p className="mt-1 text-xs opacity-75">Try rephrasing, or ask an admin to upload a document covering this.</p>
+                          <p className="mt-1 text-xs opacity-75">Try rephrasing, or upload a document covering this in your workspace.</p>
                         </div>
                       ) : m.content ? (
                         <Answer msg={m} onCite={setSource} />

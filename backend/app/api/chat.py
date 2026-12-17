@@ -11,12 +11,13 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlmodel import Session, select
 
+from backend.app.config import get_settings
 from backend.app.database import get_engine, get_session
 from backend.app.deps import chat_rate_limit, get_current_user
 from backend.app.models import Conversation, Feedback, Message, Trace, User, utcnow
 from backend.app.services import rag
 from backend.app.services.audit import record_audit
-from backend.app.services.embeddings import ProviderError
+from backend.app.services.embeddings import DEMO_SHUTDOWN_MESSAGE, ProviderError
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/chat", tags=["chat"])
@@ -115,9 +116,23 @@ def delete_conversation(conversation_id: int, user: User = Depends(get_current_u
     session.commit()
 
 
+def _check_demo_open() -> None:
+    """Manual kill switch (DEMO_SHUTDOWN=true): no chat, clear message.
+
+    Checked before any conversation/message is created, so a shut-down
+    attempt never leaves partial history behind.
+    """
+    if get_settings().DEMO_SHUTDOWN:
+        from backend.app.services.alerts import notify_owner
+
+        notify_owner("demo_shutdown", "Chat blocked: DEMO_SHUTDOWN is on.")
+        raise HTTPException(status_code=503, detail=DEMO_SHUTDOWN_MESSAGE)
+
+
 @router.post("")
 def chat(body: ChatIn, user: User = Depends(chat_rate_limit), session: Session = Depends(get_session)):
     """Non-streaming answer (includes evaluation + self-correction before returning)."""
+    _check_demo_open()
     conv = _get_conversation(session, user, body.conversation_id, body.message)
     history = _history(session, conv)
     try:
@@ -135,6 +150,7 @@ def _sse(event: str, data) -> str:
 @router.post("/stream")
 def chat_stream(body: ChatIn, user: User = Depends(chat_rate_limit), session: Session = Depends(get_session)):
     """Server-Sent Events: `meta` (citations), many `token`, then `done` (or `error`)."""
+    _check_demo_open()
     conv = _get_conversation(session, user, body.conversation_id, body.message)
     history = _history(session, conv)
     conv_id, user_id, question, chat_user = conv.id, user.id, body.message, user

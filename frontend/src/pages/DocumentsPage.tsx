@@ -102,7 +102,7 @@ export default function DocumentsPage() {
   const onDrop = (e: DragEvent) => {
     e.preventDefault();
     setDrag(false);
-    if (isAdmin) upload(Array.from(e.dataTransfer.files));
+    upload(Array.from(e.dataTransfer.files));
   };
 
   const withPending = async (id: number, fn: () => Promise<void>) => {
@@ -142,8 +142,12 @@ export default function DocumentsPage() {
       load();
     });
 
+  const canManage = (d: DocumentItem) => isAdmin || (user != null && d.owner_id === user.id);
+  const scopeBadge = (d: DocumentItem) =>
+    d.owner_id === null ? "Shared" : user != null && d.owner_id === user.id ? "Mine" : "Private";
+
   const openDetail = (d: DocumentItem) => {
-    if (!isAdmin) return;
+    if (!canManage(d)) return;
     api.documentDetail(d.id).then(setDetail).catch((e) => toast("err", (e as Error).message));
   };
 
@@ -180,41 +184,37 @@ export default function DocumentsPage() {
           />
         </div>
 
-        {isAdmin ? (
-          <div
-            onDragOver={(e) => {
-              e.preventDefault();
-              setDrag(true);
+        <div
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDrag(true);
+          }}
+          onDragLeave={() => setDrag(false)}
+          onDrop={onDrop}
+          onClick={() => fileRef.current?.click()}
+          className={`cursor-pointer rounded-2xl border-2 border-dashed p-8 text-center transition ${
+            drag ? "border-indigo-500 bg-indigo-50 dark:bg-indigo-500/10" : "border-slate-300 hover:border-indigo-400 dark:border-slate-700"
+          }`}
+        >
+          <div className="mx-auto grid h-11 w-11 place-items-center rounded-xl bg-indigo-100 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-400">
+            <UploadIcon />
+          </div>
+          <p className="mt-3 text-sm font-medium">{uploading ? "Uploading…" : "Drop files here or click to browse"}</p>
+          <p className="mt-1 text-xs text-slate-500">
+            PDF, TXT, Markdown or DOCX · {isAdmin ? "your uploads join the shared library" : "your uploads stay private to your workspace"}
+          </p>
+          <input
+            ref={fileRef}
+            type="file"
+            multiple
+            accept={ACCEPT}
+            className="hidden"
+            onChange={(e) => {
+              upload(Array.from(e.target.files ?? []));
+              e.target.value = "";
             }}
-            onDragLeave={() => setDrag(false)}
-            onDrop={onDrop}
-            onClick={() => fileRef.current?.click()}
-            className={`cursor-pointer rounded-2xl border-2 border-dashed p-8 text-center transition ${
-              drag ? "border-indigo-500 bg-indigo-50 dark:bg-indigo-500/10" : "border-slate-300 hover:border-indigo-400 dark:border-slate-700"
-            }`}
-          >
-            <div className="mx-auto grid h-11 w-11 place-items-center rounded-xl bg-indigo-100 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-400">
-              <UploadIcon />
-            </div>
-            <p className="mt-3 text-sm font-medium">{uploading ? "Uploading…" : "Drop files here or click to browse"}</p>
-            <p className="mt-1 text-xs text-slate-500">PDF, TXT, Markdown or DOCX · duplicates are detected automatically</p>
-            <input
-              ref={fileRef}
-              type="file"
-              multiple
-              accept={ACCEPT}
-              className="hidden"
-              onChange={(e) => {
-                upload(Array.from(e.target.files ?? []));
-                e.target.value = "";
-              }}
-            />
-          </div>
-        ) : (
-          <div className="rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-500 dark:border-slate-800 dark:bg-slate-900">
-            Only administrators can upload or remove documents.
-          </div>
-        )}
+          />
+        </div>
 
         {message && (
           <div
@@ -236,14 +236,15 @@ export default function DocumentsPage() {
                 <th className="hidden px-4 py-3 font-medium md:table-cell">Chunks</th>
                 <th className="hidden px-4 py-3 font-medium md:table-cell">Uploaded</th>
                 <th className="px-4 py-3 font-medium">Status</th>
+                <th className="px-4 py-3 font-medium">Scope</th>
                 {isAdmin && <th className="px-4 py-3 font-medium">Access</th>}
-                {isAdmin && <th className="px-4 py-3" />}
+                <th className="px-4 py-3" />
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {filtered.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="px-4 py-10 text-center text-slate-500">
+                  <td colSpan={8} className="px-4 py-10 text-center text-slate-500">
                     {docs.length === 0 ? "No documents yet." : "No documents match the filter."}
                   </td>
                 </tr>
@@ -253,7 +254,7 @@ export default function DocumentsPage() {
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-2.5">
                       <DocIcon className="shrink-0 text-slate-400" />
-                      {isAdmin ? (
+                      {canManage(d) ? (
                         <button onClick={() => openDetail(d)} className="truncate text-left font-medium hover:text-indigo-600 hover:underline" title="View document details">
                           {d.filename}
                         </button>
@@ -265,7 +266,7 @@ export default function DocumentsPage() {
                     {d.error_message && (
                       <div className="mt-1 pl-7 text-xs text-red-600 dark:text-red-400">
                         Failed: {d.error_message}
-                        {isAdmin && (
+                        {canManage(d) && (
                           <button onClick={() => reindex(d)} className="ml-2 font-semibold underline" aria-label={`Retry indexing ${d.filename}`}>
                             Retry
                           </button>
@@ -284,7 +285,12 @@ export default function DocumentsPage() {
                   <td className="px-4 py-3">
                     <StatusBadge doc={d} />
                   </td>
-                  {isAdmin && (
+                  <td className="px-4 py-3">
+                    <span className="inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600 ring-1 ring-inset ring-slate-500/20 dark:bg-slate-800 dark:text-slate-300">
+                      {scopeBadge(d)}
+                    </span>
+                  </td>
+                  {isAdmin && d.owner_id === null && (
                     <td className="px-4 py-3">
                       <select
                         value={d.visibility}
@@ -299,8 +305,9 @@ export default function DocumentsPage() {
                       </select>
                     </td>
                   )}
-                  {isAdmin && (
-                    <td className="px-4 py-3 text-right whitespace-nowrap">
+                  {isAdmin && d.owner_id !== null && <td className="px-4 py-3 text-xs text-slate-400">owner only</td>}
+                  <td className="px-4 py-3 text-right whitespace-nowrap">
+                    {canManage(d) && (<>
                       <button
                         onClick={() => reindex(d)}
                         disabled={BUSY.has(d.status) || pending.has(d.id)}
@@ -317,8 +324,8 @@ export default function DocumentsPage() {
                       >
                         <TrashIcon width={16} height={16} />
                       </button>
-                    </td>
-                  )}
+                    </>)}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -341,6 +348,14 @@ export default function DocumentsPage() {
                   uploaded {relativeDate(detail.upload_time)}
                 </span>
               </div>
+              {detail.owner_id !== null && (
+                <p className="mt-3 text-xs text-slate-500">
+                  {user != null && detail.owner_id === user.id
+                    ? "Private to your workspace — only you (and admins) can search this document."
+                    : "Private workspace document — visible only to its owner and admins."}
+                </p>
+              )}
+              {isAdmin && detail.owner_id === null && (
               <label className="mt-3 block text-xs font-medium text-slate-500">
                 Access
                 <select
@@ -358,6 +373,7 @@ export default function DocumentsPage() {
                   <option value="restricted">Restricted list</option>
                 </select>
               </label>
+              )}
               {detail.error_message && <p className="mt-2 text-xs text-red-600 dark:text-red-400">{detail.error_message}</p>}
             </div>
             <div className="flex-1 space-y-2 overflow-y-auto p-5">

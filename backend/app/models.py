@@ -21,10 +21,21 @@ class User(SQLModel, table=True):
 
 
 class Document(SQLModel, table=True):
+    # Duplicate detection is scoped per owner: two users may upload the
+    # same file into their own workspaces. (NULL owner = shared library;
+    # SQL treats NULLs as distinct, so the API also checks shared dupes.)
+    __table_args__ = (
+        UniqueConstraint("owner_id", "content_hash", name="uq_document_owner_content_hash"),
+    )
+
     id: Optional[int] = Field(default=None, primary_key=True)
     filename: str
     file_size: int
-    content_hash: str = Field(index=True, unique=True)
+    content_hash: str = Field(index=True)
+    # Per-user workspace: owner_id set = private to that user (admins can
+    # still manage it). NULL = shared/company library, the original
+    # enterprise behavior; admin uploads are shared, user uploads private.
+    owner_id: Optional[int] = Field(default=None, foreign_key="user.id", index=True)
     stored_path: str = ""
     upload_time: datetime = Field(default_factory=utcnow)
     # uploaded -> parsing -> chunking -> indexing -> indexed | failed

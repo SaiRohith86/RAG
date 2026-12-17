@@ -40,6 +40,13 @@ async def lifespan(app: FastAPI):
 
     logger.info("Starting %s (%s)", settings.APP_NAME, settings.ENVIRONMENT)
     init_db()
+    if settings.DEMO_SHUTDOWN:
+        # Flipping the kill switch restarts the service; alert the owner so
+        # the shutdown is visible in logs / Audit tab / webhook at once.
+        from backend.app.services.alerts import notify_owner
+
+        notify_owner("demo_shutdown", "Service started with DEMO_SHUTDOWN=true; "
+                                      "chat and registration are shut down.")
     with Session(get_engine()) as session:
         auth.bootstrap_admin(session)
         _recover_interrupted(session)

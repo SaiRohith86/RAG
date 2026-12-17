@@ -50,6 +50,8 @@ export interface DocumentItem {
   upload_time: string;
   visibility: "all" | "admin_only" | "restricted";
   allowed_user_ids: number[];
+  // null = shared library; otherwise the owning user (private workspace)
+  owner_id: number | null;
 }
 
 export interface TraceSummary {

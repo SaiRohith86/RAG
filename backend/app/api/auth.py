@@ -13,6 +13,7 @@ from backend.app.deps import auth_rate_limit, get_current_user, require_admin
 from backend.app.models import User
 from backend.app.security import create_access_token, hash_password, verify_password
 from backend.app.services.audit import record_audit
+from backend.app.services.embeddings import DEMO_SHUTDOWN_MESSAGE
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -54,6 +55,13 @@ def _token_for(user: User) -> TokenOut:
 
 @router.post("/register", response_model=TokenOut, status_code=201, dependencies=[Depends(auth_rate_limit)])
 def register(body: RegisterIn, session: Session = Depends(get_session)):
+    if get_settings().DEMO_SHUTDOWN:
+        # Manual kill switch: no new accounts while shut down (login for
+        # existing users, health and documents keep working).
+        from backend.app.services.alerts import notify_owner
+
+        notify_owner("demo_shutdown", "Registration blocked: DEMO_SHUTDOWN is on.")
+        raise HTTPException(status_code=503, detail=DEMO_SHUTDOWN_MESSAGE)
     if not get_settings().ALLOW_REGISTRATION:
         raise HTTPException(status_code=403, detail="Self-registration is disabled. Ask an admin for an account.")
     email = body.email.lower()

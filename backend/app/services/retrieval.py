@@ -56,8 +56,10 @@ def _stage(hits, latency_ms: float) -> dict:
 def hybrid_search(session: Session, query: str, user: Optional[User] = None) -> RetrievalResult:
     s = get_settings()
     store = get_vector_store()
-    # Non-admins: over-fetch so restricted hits filtered out below don't
-    # starve the pool of accessible chunks.
+    # Non-admins: over-fetch so hits filtered out below (other users'
+    # private workspace docs, ACL-restricted shared docs) don't starve
+    # the pool of accessible chunks. Both vector and BM25 hits are
+    # filtered by can_access before reranking/citation.
     restricted = user is not None and user.role != "admin"
     fetch_vector = max(s.TOP_K_VECTOR * 5, 100) if restricted else s.TOP_K_VECTOR
     fetch_keyword = max(s.TOP_K_KEYWORD * 5, 100) if restricted else s.TOP_K_KEYWORD
@@ -97,6 +99,12 @@ def hybrid_search(session: Session, query: str, user: Optional[User] = None) -> 
                               ch.section_title, ch.text, 0.0)
         for ch, doc in rows if can_access(user, doc)
     }
+    if restricted:
+        # The persisted pipeline summary must not leak even chunk ids of
+        # other users' private (or ACL-restricted) documents.
+        for stage in ("vector", "bm25", "fusion"):
+            pipeline[stage]["hits"] = [h for h in pipeline[stage]["hits"]
+                                       if h["chunk_id"] in by_id]
     fused_score = dict(fused)
     candidates = [by_id[c] for c in pool_ids if c in by_id][: max(s.TOP_K_FINAL * 4, 20)]
     for c in candidates:

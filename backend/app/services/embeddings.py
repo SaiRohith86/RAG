@@ -24,6 +24,50 @@ class ProviderError(Exception):
     """Raised when an LLM / embedding provider is unavailable or misconfigured."""
 
 
+# Shown to users when the free LLM tier runs out. Deliberately contains no
+# provider error text, model/account detail, or anything about the API key:
+# the demo shuts down politely instead of ever going paid.
+DEMO_LIMIT_MESSAGE = (
+    "This free demo has reached its usage limit and is temporarily shut down. "
+    "Please try again tomorrow."
+)
+# Shown when the owner flips DEMO_SHUTDOWN=true (manual kill switch).
+DEMO_SHUTDOWN_MESSAGE = (
+    "This free demo is temporarily shut down. Please try again later."
+)
+
+_QUOTA_MARKERS = (
+    "rate limit", "rate_limit", "ratelimit", "quota", "too many requests",
+    "tokens per day", "tokens per minute", "requests per day",
+    "requests per minute", "insufficient_quota",
+)
+
+
+class QuotaExceededError(ProviderError):
+    """Provider rate-limit/quota hit; message is always the friendly demo text."""
+
+    def __init__(self) -> None:
+        super().__init__(DEMO_LIMIT_MESSAGE)
+
+
+def raise_if_quota(status_code: int, body_text: str = "") -> None:
+    """Raise QuotaExceededError for a provider 429 / quota-style error body.
+
+    Raw provider text is logged server-side only (status + a short excerpt,
+    which never contains our API key) and never reaches the user.
+    """
+    if status_code == 429 or any(m in body_text.lower() for m in _QUOTA_MARKERS):
+        log.warning("Provider quota/rate limit hit (HTTP %s): %s", status_code, body_text[:200])
+        # Tell the owner (log + Audit tab + optional webhook, throttled).
+        # Imported here to keep module load order simple.
+        from backend.app.services.alerts import notify_owner
+
+        notify_owner("quota_exceeded",
+                     f"LLM provider quota/rate limit hit (HTTP {status_code}); "
+                     "users now see the demo shutdown message.")
+        raise QuotaExceededError()
+
+
 class EmbeddingProvider:
     name = "base"
 
@@ -105,6 +149,9 @@ class OpenAIEmbeddings(EmbeddingProvider):
                 r.raise_for_status()
                 data = sorted(r.json()["data"], key=lambda d: d["index"])
                 out.extend(d["embedding"] for d in data)
+        except httpx.HTTPStatusError as exc:
+            raise_if_quota(exc.response.status_code, exc.response.text)
+            raise ProviderError(f"Embedding API error {exc.response.status_code}") from exc
         except httpx.HTTPError as exc:
             raise ProviderError(f"Embedding API error: {exc}") from exc
         return out

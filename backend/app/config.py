@@ -26,6 +26,21 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
     JWT_ALGORITHM: str = "HS256"
     ALLOW_REGISTRATION: bool = True
+    # Explicit opt-in for a public demo: production normally refuses open
+    # registration; with PUBLIC_DEMO=true it is allowed (per-user
+    # workspaces keep testers' documents private from each other).
+    PUBLIC_DEMO: bool = False
+    # Manual kill switch for the free demo: when true, chat and registration
+    # return 503 with a "temporarily shut down" message (health, login and
+    # documents keep working). Flip it in the host's env vars (e.g. Render)
+    # to shut the demo down instantly if usage grows; flip back to reopen.
+    # The demo never goes paid: quota exhaustion shows the same style of
+    # message instead of billing anyone.
+    DEMO_SHUTDOWN: bool = False
+    # Optional owner alert webhook: quota/shutdown events POST a small JSON
+    # payload here (throttled to once/hour/event; failures ignored). Empty =
+    # log warning + admin Audit tab entry only. No email/SMTP is sent.
+    ALERT_WEBHOOK_URL: str = ""
     ADMIN_EMAIL: str = ""
     ADMIN_PASSWORD: str = ""
     CORS_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173"
@@ -40,6 +55,9 @@ class Settings(BaseSettings):
     DATA_DIR: Path = ROOT_DIR / "data"
     DATABASE_URL: str = ""  # empty -> SQLite inside DATA_DIR
     MAX_UPLOAD_MB: int = 20
+    # Per-user workspace cap (regular users only; admins/shared unlimited).
+    # 0 = unlimited.
+    MAX_DOCUMENTS_PER_USER: int = 50
 
     # --- Redis (optional scaling layer) ---
     # Empty = single-process mode (in-process ingestion + rate limiting).
@@ -140,8 +158,11 @@ class Settings(BaseSettings):
             problems.append("CORS_ORIGINS must not contain '*' in production")
         if any("localhost" in o or "127.0.0.1" in o for o in self.cors_origins):
             problems.append("CORS_ORIGINS still contains localhost; set it to the deployed frontend origin")
-        if self.ALLOW_REGISTRATION:
-            problems.append("ALLOW_REGISTRATION must be false in production (anyone could create an account)")
+        if self.ALLOW_REGISTRATION and not self.PUBLIC_DEMO:
+            problems.append(
+                "ALLOW_REGISTRATION must be false in production (anyone could create an account); "
+                "set PUBLIC_DEMO=true only for an intentional public demo"
+            )
         if self.LLM_PROVIDER == "fake":
             problems.append("LLM_PROVIDER=fake returns canned answers; set ollama or openai")
         if self.LLM_PROVIDER == "openai" and not self.OPENAI_API_KEY:
