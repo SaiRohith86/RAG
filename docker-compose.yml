@@ -1,0 +1,112 @@
+# Usage:
+#   docker compose up --build                         # app only (point LLM at Ollama on your host or an API)
+#   docker compose --profile ollama up --build        # app + Ollama in Docker
+#   docker compose --profile postgres up --build      # app + PostgreSQL (set DATABASE_URL in .env, see below)
+#   docker compose --profile redis up --build         # app + Redis + ingestion worker
+#       (also set DOCKER_REDIS_URL=redis://redis:6379/0 in .env so the app uses the queue;
+#        without it the app keeps indexing in-process and only the worker waits for jobs)
+services:
+  app:
+    build: .
+    image: enterprise-rag:latest
+    env_file: .env
+    environment:
+      # Inside the container "localhost" is the container itself, so by default we reach Ollama
+      # running on your machine. With the ollama profile set DOCKER_OLLAMA_URL=http://ollama:11434 in .env
+      OLLAMA_BASE_URL: ${DOCKER_OLLAMA_URL:-http://host.docker.internal:11434}
+      # Empty by default = in-process ingestion/rate-limiting (plain `docker compose up`).
+      # With the redis profile, set DOCKER_REDIS_URL=redis://redis:6379/0 in .env.
+      # (A separate variable, like DOCKER_OLLAMA_URL, so a REDIS_URL meant for
+      # running the API directly on your machine is not passed into the container.)
+      REDIS_URL: ${DOCKER_REDIS_URL:-}
+      DATA_DIR: /app/data
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "8000:8000"
+    volumes:
+      - rag-data:/app/data
+    restart: unless-stopped
+
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["ollama"]
+    volumes:
+      - ollama-models:/root/.ollama
+    ports:
+      - "11434:11434"
+    restart: unless-stopped
+    # GPU (NVIDIA): uncomment
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices: [{ driver: nvidia, count: all, capabilities: [gpu] }]
+
+  postgres:
+    image: postgres:16-alpine
+    profiles: ["postgres"]
+    environment:
+      POSTGRES_USER: rag
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
+      POSTGRES_DB: rag
+    # Local-dev convenience: lets the app/worker running outside Docker (and DB
+    # clients like pgAdmin/DBeaver) reach Postgres at localhost:5432.
+    # In production do NOT expose Postgres publicly — remove this port mapping
+    # or bind it to 127.0.0.1 only, and use a strong POSTGRES_PASSWORD.
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rag"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
+    # App inside compose:  DATABASE_URL=postgresql://rag:change-me@postgres:5432/rag
+    # App on your machine: DATABASE_URL=postgresql://rag:change-me@localhost:5432/rag
+    # (change-me is the dev default; set POSTGRES_PASSWORD in .env and match it here)
+
+  # Optional Redis scaling layer: ingestion queue + shared rate limits +
+  # embedding cache. Start with: docker compose --profile redis up --build
+  # and DOCKER_REDIS_URL=redis://redis:6379/0 in .env (see app service above).
+  redis:
+    image: redis:7-alpine
+    profiles: ["redis"]
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
+
+  # Indexes documents from the Redis queue so uploads never block the API.
+  # Shares the rag-data volume (uploads, SQLite/Chroma) with the app.
+  # Run exactly one worker: ChromaDB is embedded on local disk.
+  worker:
+    build: .
+    image: enterprise-rag:latest
+    profiles: ["redis"]
+    env_file: .env
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      OLLAMA_BASE_URL: ${DOCKER_OLLAMA_URL:-http://host.docker.internal:11434}
+      DATA_DIR: /app/data
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    command: ["python", "-m", "backend.app.worker"]
+    volumes:
+      - rag-data:/app/data
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  rag-data:
+  ollama-models:
+  pg-data:
+  redis-data:

@@ -1,0 +1,42 @@
+# Render Blueprint: New + > Blueprint > connect this repo.
+# Ollama can't run on Render's small instances, so the cloud deploy uses an OpenAI-compatible API
+# (Groq has a free tier). You'll be asked for the values marked sync: false.
+services:
+  - type: web
+    name: enterprise-rag
+    runtime: docker
+    plan: starter            # needs a paid plan for the persistent disk; see README for the free option
+    healthCheckPath: /health
+    disk:
+      name: rag-data
+      mountPath: /app/data
+      sizeGB: 1
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: LOG_JSON
+        value: "true"
+      - key: SECRET_KEY
+        generateValue: true
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false          # e.g. https://enterprise-rag.onrender.com
+      - key: ALLOW_REGISTRATION
+        value: "false"
+      - key: LLM_PROVIDER
+        value: openai
+      - key: OPENAI_BASE_URL
+        value: https://api.groq.com/openai/v1
+      - key: OPENAI_MODEL
+        value: llama-3.1-8b-instant
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: EMBEDDING_PROVIDER
+        value: local
+      # REQUIRED in production (startup refuses empty DATABASE_URL): create a
+      # Render PostgreSQL database and paste its Internal URL here
+      - key: DATABASE_URL
+        sync: false

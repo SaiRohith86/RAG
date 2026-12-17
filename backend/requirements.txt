@@ -1,0 +1,26 @@
+# Core API
+fastapi==0.167.0
+uvicorn[standard]==0.56.0
+sqlmodel==0.0.50
+alembic==1.20.1          # schema migrations (see README "Database migrations")
+pydantic==2.14.4
+pydantic-settings==2.16.4
+email-validator==2.4.0
+python-multipart==0.0.34
+PyJWT==2.15.1
+bcrypt==5.1.0
+httpx==0.29.0
+
+# Retrieval
+chromadb==1.5.9          # vector store + local ONNX MiniLM embeddings (no PyTorch needed)
+rank-bm25==0.2.2
+
+# Document parsing
+pypdf==7.3.1
+python-docx==1.2.0
+
+# PostgreSQL (only used when DATABASE_URL points at Postgres)
+psycopg[binary]==3.2.13
+
+# Redis (optional scaling layer; only used when REDIS_URL is set)
+redis==8.2.1

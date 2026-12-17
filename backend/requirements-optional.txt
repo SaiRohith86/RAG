@@ -1,0 +1,3 @@
+# Optional: heavier local models (pulls PyTorch, ~2 GB). Enables
+#   EMBEDDING_PROVIDER=sentence-transformers  and  RERANKER=cross-encoder
+sentence-transformers>=3.0

@@ -1,0 +1,169 @@
+"""Application settings, loaded from environment variables / .env via pydantic-settings."""
+from functools import lru_cache
+from pathlib import Path
+from typing import List, Literal
+
+from pydantic import field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+ROOT_DIR = Path(__file__).resolve().parents[2]
+
+
+class Settings(BaseSettings):
+    # Absolute path: always the project-root .env, whatever the cwd is.
+    # (A relative ".env" silently fell back to defaults/SQLite when uvicorn
+    # was launched from backend/ instead of the project root.)
+    model_config = SettingsConfigDict(env_file=ROOT_DIR / ".env", env_file_encoding="utf-8", extra="ignore")
+
+    # --- App ---
+    APP_NAME: str = "Enterprise RAG"
+    ENVIRONMENT: Literal["development", "production", "test"] = "development"
+    LOG_LEVEL: str = "INFO"
+    LOG_JSON: bool = True
+
+    # --- Security ---
+    SECRET_KEY: str = "change-me-in-production"
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
+    JWT_ALGORITHM: str = "HS256"
+    ALLOW_REGISTRATION: bool = True
+    ADMIN_EMAIL: str = ""
+    ADMIN_PASSWORD: str = ""
+    CORS_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173"
+
+    # --- Rate limiting (requests per minute per user/IP) ---
+    RATE_LIMIT_PER_MINUTE: int = 120
+    CHAT_RATE_LIMIT_PER_MINUTE: int = 20
+    # Strict limit for login/register (brute-force / signup-spam guard).
+    AUTH_RATE_LIMIT_PER_MINUTE: int = 10
+
+    # --- Storage ---
+    DATA_DIR: Path = ROOT_DIR / "data"
+    DATABASE_URL: str = ""  # empty -> SQLite inside DATA_DIR
+    MAX_UPLOAD_MB: int = 20
+
+    # --- Redis (optional scaling layer) ---
+    # Empty = single-process mode (in-process ingestion + rate limiting).
+    # Set e.g. redis://localhost:6379/0 to use the ingestion queue + worker
+    # (python -m backend.app.worker), shared rate limits and embedding cache.
+    REDIS_URL: str = ""
+    EMBEDDING_CACHE_TTL_SECONDS: int = 86400
+
+    # --- LLM ---
+    LLM_PROVIDER: Literal["ollama", "openai", "fake"] = "ollama"
+    OLLAMA_BASE_URL: str = "http://localhost:11434"
+    OLLAMA_MODEL: str = "qwen3:8b"  # alternative: qwen2.5:7b; lighter: qwen3.5:4b
+    OPENAI_BASE_URL: str = "https://api.openai.com/v1"
+    OPENAI_API_KEY: str = ""
+    OPENAI_MODEL: str = "gpt-4o-mini"
+    LLM_TEMPERATURE: float = 0.1
+    LLM_TIMEOUT_SECONDS: int = 120
+
+    # --- Embeddings ---
+    EMBEDDING_PROVIDER: Literal["local", "sentence-transformers", "openai", "fake"] = "local"
+    EMBEDDING_MODEL: str = "all-MiniLM-L6-v2"
+    OPENAI_EMBEDDING_MODEL: str = "text-embedding-3-small"
+
+    # --- Retrieval ---
+    CHUNK_SIZE: int = 1000
+    CHUNK_OVERLAP: int = 150
+    TOP_K_VECTOR: int = 20
+    TOP_K_KEYWORD: int = 20
+    TOP_K_FINAL: int = 5
+    RRF_K: int = 60
+    RERANKER: Literal["none", "embedding", "cross-encoder"] = "embedding"
+    CROSS_ENCODER_MODEL: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+    QUERY_REWRITE: bool = True
+    HISTORY_TURNS: int = 6
+
+    # --- Evaluation / self-correction ---
+    EVAL_ENABLED: bool = True
+    SELF_CORRECTION: bool = True
+    FAITHFULNESS_THRESHOLD: float = 0.6
+    MAX_RETRIES: int = 1
+
+    # --- Frontend ---
+    FRONTEND_DIST: Path = ROOT_DIR / "frontend" / "dist"
+
+    @field_validator("DATA_DIR", "FRONTEND_DIST", mode="after")
+    @classmethod
+    def _abs(cls, v: Path) -> Path:
+        return v if v.is_absolute() else (ROOT_DIR / v)
+
+    @property
+    def cors_origins(self) -> List[str]:
+        return [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]
+
+    @property
+    def database_url(self) -> str:
+        if self.DATABASE_URL:
+            url = self.DATABASE_URL
+            # Render / Heroku style URLs -> SQLAlchemy + psycopg 3 driver
+            if url.startswith("postgres://"):
+                url = "postgresql://" + url[len("postgres://"):]
+            if url.startswith("postgresql://"):
+                url = "postgresql+psycopg://" + url[len("postgresql://"):]
+            return url
+        return f"sqlite:///{self.DATA_DIR / 'rag.db'}"
+
+    @property
+    def upload_dir(self) -> Path:
+        return self.DATA_DIR / "uploads"
+
+    @property
+    def chroma_dir(self) -> Path:
+        return self.DATA_DIR / "chroma"
+
+    @property
+    def max_upload_bytes(self) -> int:
+        return self.MAX_UPLOAD_MB * 1024 * 1024
+
+    def ensure_dirs(self) -> None:
+        self.DATA_DIR.mkdir(parents=True, exist_ok=True)
+        self.upload_dir.mkdir(parents=True, exist_ok=True)
+        self.chroma_dir.mkdir(parents=True, exist_ok=True)
+
+    def production_problems(self) -> List[str]:
+        """Misconfigurations that must block a production start.
+
+        Development/test are unaffected. Each check corresponds to a real
+        foot-gun: open registration, fake LLM answers, missing API key,
+        weak bootstrap admin, localhost CORS (frontend can't call the API
+        or, worse, the deploy was never actually configured), and SQLite
+        silently used where PostgreSQL was expected.
+        """
+        problems = []
+        if self.ENVIRONMENT != "production":
+            return problems
+        if self.SECRET_KEY in ("", "change-me-in-production") or len(self.SECRET_KEY) < 32:
+            problems.append("SECRET_KEY must be set to a random value of at least 32 characters")
+        if "*" in self.cors_origins:
+            problems.append("CORS_ORIGINS must not contain '*' in production")
+        if any("localhost" in o or "127.0.0.1" in o for o in self.cors_origins):
+            problems.append("CORS_ORIGINS still contains localhost; set it to the deployed frontend origin")
+        if self.ALLOW_REGISTRATION:
+            problems.append("ALLOW_REGISTRATION must be false in production (anyone could create an account)")
+        if self.LLM_PROVIDER == "fake":
+            problems.append("LLM_PROVIDER=fake returns canned answers; set ollama or openai")
+        if self.LLM_PROVIDER == "openai" and not self.OPENAI_API_KEY:
+            problems.append("LLM_PROVIDER=openai but OPENAI_API_KEY is empty")
+        if self.EMBEDDING_PROVIDER == "fake":
+            problems.append("EMBEDDING_PROVIDER=fake gives meaningless search; set local or openai")
+        if self.ADMIN_PASSWORD and (
+            len(self.ADMIN_PASSWORD) < 12
+            or self.ADMIN_PASSWORD.lower() in ("admin", "password", "changeme", "change-me")
+        ):
+            problems.append("ADMIN_PASSWORD is too weak; use at least 12 characters")
+        if not self.DATABASE_URL:
+            problems.append(
+                "DATABASE_URL is empty; production must use PostgreSQL "
+                "(SQLite fallback would silently lose the shared database)"
+            )
+        return problems
+
+
+SUPPORTED_EXTENSIONS = {".pdf", ".txt", ".md", ".docx"}
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
