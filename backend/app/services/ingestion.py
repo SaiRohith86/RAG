@@ -29,7 +29,11 @@ from backend.app.services.vector_store import get_vector_store
 
 log = logging.getLogger(__name__)
 
-_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="ingest")
+# One ingestion at a time by default (INGESTION_WORKERS): concurrent
+# ingestions each hold an embedding + Chroma working set, which is what
+# OOM-kills a 512 MB instance. Extra uploads simply queue.
+_executor = ThreadPoolExecutor(
+    max_workers=max(1, get_settings().INGESTION_WORKERS), thread_name_prefix="ingest")
 
 # In-process dedupe: the same document must never ingest twice at once in
 # one process (double reindex click, upload + startup recovery, Redis
@@ -105,6 +109,7 @@ def _ingest_document(document_id: int) -> None:
         old_ids = list(session.exec(
             select(Chunk.id).where(Chunk.document_id == doc.id)).all())
         had_index = bool(old_ids)
+        streamed_ids: list[str] = []  # vectors written batch-by-batch (new docs)
         try:
             # Phase 1: parse + chunk + embed. Nothing existing is mutated
             # yet, so any failure here preserves the current index. A
@@ -117,16 +122,42 @@ def _ingest_document(document_id: int) -> None:
             if not had_index:
                 _set_status(session, doc, "chunking")
             chunks = chunk_pages(pages, s.CHUNK_SIZE, s.CHUNK_OVERLAP)
+            del pages  # full text no longer needed once chunked
             rows = [
                 Chunk(id=f"{doc.id}_{c.index}", document_id=doc.id, text=c.text,
                       page_number=c.page_number, section_title=c.section_title)
                 for c in chunks
             ]
-            texts = [r.text for r in rows]
-            embeddings = []
+            del chunks
             provider = get_embedding_provider()
-            for i in range(0, len(texts), 64):
-                embeddings.extend(provider.embed(texts[i:i + 64]))
+            batch = max(1, s.EMBED_BATCH_SIZE)
+            embeddings: list = []
+            if had_index:
+                # Reindex: embed everything BEFORE touching the existing
+                # index (atomic swap below), in small batches so the
+                # embedding model's working set stays flat.
+                for i in range(0, len(rows), batch):
+                    embeddings.extend(
+                        provider.embed([r.text for r in rows[i:i + batch]]))
+            else:
+                # New document: stream embed -> store batch by batch, so
+                # we never hold every embedding (or a 256-wide Chroma
+                # upsert) in memory at once. On failure the partially
+                # written vectors are removed in the except block.
+                _set_status(session, doc, "indexing")
+                store = get_vector_store()
+                for i in range(0, len(rows), batch):
+                    part = rows[i:i + batch]
+                    store.add(
+                        ids=[r.id for r in part],
+                        embeddings=provider.embed([r.text for r in part]),
+                        texts=[r.text for r in part],
+                        metadatas=[{"document_id": doc.id,
+                                    "page_number": r.page_number,
+                                    "filename": doc.filename} for r in part],
+                        batch_size=batch,
+                    )
+                    streamed_ids.extend(r.id for r in part)
 
             # Phase 2: swap the index. Upsert new vectors first, then
             # replace the chunk rows, then drop vectors whose chunk ids no
@@ -136,19 +167,21 @@ def _ingest_document(document_id: int) -> None:
             session.expire_all()
             if session.get(Document, document_id) is None:
                 log.warning("Document %s deleted during ingestion; aborting swap", document_id)
+                if streamed_ids:
+                    get_vector_store().delete_ids(streamed_ids)
                 return
             doc = session.get(Document, document_id)
-            if not had_index:
-                _set_status(session, doc, "indexing")
             store = get_vector_store()
-            if rows:
+            if had_index and rows:
                 store.add(
                     ids=[r.id for r in rows],
                     embeddings=embeddings,
-                    texts=texts,
+                    texts=[r.text for r in rows],
                     metadatas=[{"document_id": doc.id, "page_number": r.page_number,
                                 "filename": doc.filename} for r in rows],
+                    batch_size=max(1, s.EMBED_BATCH_SIZE),
                 )
+                del embeddings
             session.exec(delete(Chunk).where(Chunk.document_id == doc.id))
             session.add_all(rows)
             doc.chunk_count = len(rows)
@@ -164,6 +197,14 @@ def _ingest_document(document_id: int) -> None:
         except Exception as exc:  # any failure marks the document, never crashes the worker
             log.exception("Ingestion failed for document %s", document_id)
             session.rollback()
+            if streamed_ids:
+                # New doc failed mid-stream: remove the partial vectors so
+                # a retry starts clean and nothing half-indexed is cited.
+                try:
+                    get_vector_store().delete_ids(streamed_ids)
+                except Exception:
+                    log.exception("Could not clean partial vectors for document %s",
+                                  document_id)
             doc = session.get(Document, document_id)
             if doc:
                 if had_index:

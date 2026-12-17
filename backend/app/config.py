@@ -80,6 +80,15 @@ class Settings(BaseSettings):
     EMBEDDING_PROVIDER: Literal["local", "sentence-transformers", "openai", "fake"] = "local"
     EMBEDDING_MODEL: str = "all-MiniLM-L6-v2"
     OPENAI_EMBEDDING_MODEL: str = "text-embedding-3-small"
+    # Texts per embedding call during ingestion. The local ONNX model pads
+    # every text to 256 tokens, so activation memory scales with batch
+    # size; 16 is safe on a 512 MB instance (render.yaml sets 8) and still
+    # fast locally. Raise it on bigger machines for throughput.
+    EMBED_BATCH_SIZE: int = 16
+    # Documents indexed concurrently in in-process mode. Each concurrent
+    # ingestion holds its own embedding/Chroma working set, so 1 keeps
+    # peak memory flat on small instances; uploads queue instead.
+    INGESTION_WORKERS: int = 1
 
     # --- Retrieval ---
     CHUNK_SIZE: int = 1000

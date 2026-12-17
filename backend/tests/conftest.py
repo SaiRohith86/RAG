@@ -46,6 +46,8 @@ os.environ.update({
     "EMBEDDING_PROVIDER": "fake",
     "EMBEDDING_MODEL": "all-MiniLM-L6-v2",
     "OPENAI_EMBEDDING_MODEL": "text-embedding-3-small",
+    "EMBED_BATCH_SIZE": "16",
+    "INGESTION_WORKERS": "1",
     "CHUNK_SIZE": "1000",
     "CHUNK_OVERLAP": "150",
     "TOP_K_VECTOR": "20",

@@ -53,6 +53,17 @@ services:
         sync: false
       - key: EMBEDDING_PROVIDER
         value: local
+      # Free instance = 512 MB RAM. Small embedding batches + one
+      # ingestion at a time + single-threaded ONNX keep peak memory
+      # inside that; indexing is slower but does not OOM-kill.
+      - key: EMBED_BATCH_SIZE
+        value: "8"
+      - key: INGESTION_WORKERS
+        value: "1"
+      - key: OMP_NUM_THREADS
+        value: "1"
+      - key: TOKENIZERS_PARALLELISM
+        value: "false"
       # REQUIRED in production (startup refuses empty DATABASE_URL): create a
       # Render PostgreSQL database and paste its Internal URL here
       - key: DATABASE_URL

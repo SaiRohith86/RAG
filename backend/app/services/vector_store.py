@@ -75,11 +75,17 @@ class VectorStore:
                 self._open()
                 return fn(self._col)
 
-    def add(self, ids: List[str], embeddings: List[List[float]], texts: List[str], metadatas: List[dict]) -> None:
+    def add(self, ids: List[str], embeddings: List[List[float]], texts: List[str],
+            metadatas: List[dict], batch_size: int = 64) -> None:
+        # Small upsert batches: Chroma converts each batch to numpy and
+        # updates the HNSW index, so batch size is peak-memory, not just
+        # throughput. 64 keeps that working set small on 512 MB instances.
+        step = max(1, batch_size)
+
         def _add(col):
-            for i in range(0, len(ids), 256):
-                col.upsert(ids=ids[i:i + 256], embeddings=embeddings[i:i + 256],
-                           documents=texts[i:i + 256], metadatas=metadatas[i:i + 256])
+            for i in range(0, len(ids), step):
+                col.upsert(ids=ids[i:i + step], embeddings=embeddings[i:i + step],
+                           documents=texts[i:i + step], metadatas=metadatas[i:i + step])
         self._run("add", _add)
 
     def query(self, embedding: List[float], k: int) -> List[Tuple[str, float]]:

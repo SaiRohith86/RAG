@@ -99,24 +99,42 @@ class FakeEmbeddings(EmbeddingProvider):
 class LocalOnnxEmbeddings(EmbeddingProvider):
     name = "local"
 
-    def __init__(self) -> None:
+    def __init__(self, batch_size: int = 16) -> None:
         try:
-            from chromadb.utils.embedding_functions import DefaultEmbeddingFunction
+            # Use ONNXMiniLM_L6_V2 directly, NOT DefaultEmbeddingFunction:
+            # the latter constructs a brand-new ONNXMiniLM_L6_V2 (and thus
+            # a new ONNX InferenceSession, ~90 MB of weights + arena) on
+            # every call. Holding one instance reuses a single session for
+            # the life of the process — the difference between fitting in
+            # 512 MB and an OOM kill mid-indexing.
+            from chromadb.utils.embedding_functions.onnx_mini_lm_l6_v2 import (
+                ONNXMiniLM_L6_V2,
+            )
         except Exception as exc:  # pragma: no cover
             raise ProviderError(f"Local embeddings unavailable: {exc}") from exc
-        self._fn = DefaultEmbeddingFunction()
+        self._fn = ONNXMiniLM_L6_V2()
+        self._batch_size = max(1, batch_size)
+        # One session, serialised: concurrent runs would multiply the
+        # activation/arena working set on small instances.
+        self._lock = threading.Lock()
 
     def embed(self, texts: List[str]) -> List[List[float]]:
+        out: List[List[float]] = []
         try:
-            return [list(map(float, v)) for v in self._fn(texts)]
+            with self._lock:
+                for i in range(0, len(texts), self._batch_size):
+                    batch = texts[i:i + self._batch_size]
+                    out.extend(list(map(float, v)) for v in self._fn(batch))
         except Exception as exc:
             raise ProviderError(f"Local embedding model failed (first run downloads ~80 MB): {exc}") from exc
+        return out
 
 
 class SentenceTransformerEmbeddings(EmbeddingProvider):
     name = "sentence-transformers"
 
-    def __init__(self, model: str) -> None:
+    def __init__(self, model: str, batch_size: int = 16) -> None:
+        self._batch_size = max(1, batch_size)
         try:
             from sentence_transformers import SentenceTransformer
         except ImportError as exc:
@@ -126,7 +144,8 @@ class SentenceTransformerEmbeddings(EmbeddingProvider):
         self._model = SentenceTransformer(model)
 
     def embed(self, texts: List[str]) -> List[List[float]]:
-        return self._model.encode(texts, normalize_embeddings=True).tolist()
+        return self._model.encode(texts, batch_size=self._batch_size,
+                                  normalize_embeddings=True).tolist()
 
 
 class OpenAIEmbeddings(EmbeddingProvider):
@@ -139,13 +158,15 @@ class OpenAIEmbeddings(EmbeddingProvider):
         self.model = s.OPENAI_EMBEDDING_MODEL
         self.headers = {"Authorization": f"Bearer {s.OPENAI_API_KEY}"}
         self.timeout = s.LLM_TIMEOUT_SECONDS
+        self._batch_size = max(1, s.EMBED_BATCH_SIZE)
 
     def embed(self, texts: List[str]) -> List[List[float]]:
         out: List[List[float]] = []
         try:
-            for i in range(0, len(texts), 64):
+            for i in range(0, len(texts), self._batch_size):
                 r = httpx.post(self.url, headers=self.headers, timeout=self.timeout,
-                               json={"model": self.model, "input": texts[i:i + 64]})
+                               json={"model": self.model,
+                                     "input": texts[i:i + self._batch_size]})
                 r.raise_for_status()
                 data = sorted(r.json()["data"], key=lambda d: d["index"])
                 out.extend(d["embedding"] for d in data)
@@ -226,10 +247,10 @@ def build_embedding_provider(s: Settings) -> EmbeddingProvider:
         provider = OpenAIEmbeddings(s)
         model_label = s.OPENAI_EMBEDDING_MODEL
     elif p == "sentence-transformers":
-        provider = SentenceTransformerEmbeddings(s.EMBEDDING_MODEL)
+        provider = SentenceTransformerEmbeddings(s.EMBEDDING_MODEL, s.EMBED_BATCH_SIZE)
         model_label = s.EMBEDDING_MODEL
     else:
-        provider = LocalOnnxEmbeddings()
+        provider = LocalOnnxEmbeddings(s.EMBED_BATCH_SIZE)
         model_label = s.EMBEDDING_MODEL
     if s.REDIS_URL:
         return CachedEmbeddings(provider, model_label, s.EMBEDDING_CACHE_TTL_SECONDS)
