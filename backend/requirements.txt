@@ -13,6 +13,10 @@ httpx==0.29.0
 
 # Retrieval
 chromadb==1.5.9          # vector store + local ONNX MiniLM embeddings (no PyTorch needed)
+tokenizers==0.23.3       # chromadb 1.5.9 allows tokenizers>=0.13.2 unbounded, but tokenizers 1.0
+                         # removed Tokenizer.enable_truncation, which chromadb's ONNX MiniLM
+                         # embedding function calls — fresh installs (Docker/Render) then crash
+                         # at embedding warm-up. Pin last 0.x until chromadb supports 1.x.
 rank-bm25==0.2.2
 
 # Document parsing
