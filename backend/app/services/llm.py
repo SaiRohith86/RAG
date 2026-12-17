@@ -1,7 +1,10 @@
-"""LLM providers: Ollama (local), any OpenAI-compatible API (OpenAI, Groq, OpenRouter, ...), fake (tests)."""
+"""LLM providers: Ollama (local), any OpenAI-compatible API (OpenAI, Groq, OpenRouter, ...),
+hybrid local-first with cloud fallback, fake (tests)."""
 import json
 import logging
 import re
+import threading
+import time
 from typing import Dict, Iterator, List, Optional, Tuple
 
 import httpx
@@ -80,6 +83,10 @@ class LLMProvider:
 
     def health(self) -> Tuple[bool, str]:
         return True, "ok"
+
+    def available(self) -> bool:
+        """Quick reachability probe used by the hybrid chain."""
+        return True
 
 
 class OllamaProvider(LLMProvider):
@@ -182,10 +189,11 @@ class OllamaProvider(LLMProvider):
 class OpenAICompatibleProvider(LLMProvider):
     name = "openai"
 
-    def __init__(self, s: Settings) -> None:
-        self.base = s.OPENAI_BASE_URL.rstrip("/")
-        self.model = s.OPENAI_MODEL
-        self.api_key = s.OPENAI_API_KEY
+    def __init__(self, s: Settings, base: Optional[str] = None, model: Optional[str] = None,
+                 api_key: Optional[str] = None) -> None:
+        self.base = (base or s.OPENAI_BASE_URL).rstrip("/")
+        self.model = model or s.OPENAI_MODEL
+        self.api_key = s.OPENAI_API_KEY if api_key is None else api_key
         self.temperature = s.LLM_TEMPERATURE
         self.timeout = s.LLM_TIMEOUT_SECONDS
 
@@ -256,6 +264,116 @@ class OpenAICompatibleProvider(LLMProvider):
             return False, f"Cannot reach LLM API at {self.base}: {exc}"
 
 
+class LocalLLMProvider(OpenAICompatibleProvider):
+    """Local model behind a token-protected proxy/tunnel (scripts/ollama_proxy.py).
+
+    Speaks the OpenAI-compatible API Ollama exposes at /v1. Availability is
+    probed with a short timeout (cached briefly) so a switched-off laptop
+    costs at most LOCAL_LLM_TIMEOUT_SECONDS before cloud fallback.
+    """
+
+    name = "local"
+
+    def __init__(self, s: Settings) -> None:
+        super().__init__(s, base=s.LOCAL_LLM_BASE_URL, model=s.LOCAL_LLM_MODEL,
+                         api_key=s.LOCAL_LLM_API_KEY)
+        self.probe_timeout = s.LOCAL_LLM_TIMEOUT_SECONDS
+        self._probe_cache: Tuple[float, bool] = (0.0, False)
+        self._probe_lock = threading.Lock()
+
+    def available(self) -> bool:
+        now = time.monotonic()
+        cached_at, cached = self._probe_cache
+        if now - cached_at < 15:
+            return cached
+        with self._probe_lock:
+            now = time.monotonic()
+            cached_at, cached = self._probe_cache
+            if now - cached_at < 15:
+                return cached
+            try:
+                r = httpx.get(f"{self.base}/models", headers=self._headers(),
+                              timeout=self.probe_timeout)
+                ok = r.status_code == 200
+            except Exception:
+                ok = False
+            self._probe_cache = (now, ok)
+            return ok
+
+    def health(self) -> Tuple[bool, str]:
+        if self.available():
+            return True, f"Local LLM '{self.model}' reachable via proxy"
+        return False, "Local LLM not reachable (laptop/proxy off); cloud fallback will be used"
+
+
+class HybridLLMProvider(LLMProvider):
+    """Local-first chain: try the local model, fall back to the cloud provider.
+
+    Fallback happens when the local endpoint is unreachable (probe), times
+    out, or errors before producing output. A failure AFTER partial
+    streamed tokens is surfaced as an error instead of silently restarting
+    on the cloud, so users never see two half-answers stitched together.
+    Cloud quota errors keep the friendly-shutdown behaviour of the cloud
+    provider; local successes never touch cloud quota. All callers (chat,
+    query rewrite, LLM judge) share this chain via get_llm().
+    """
+
+    name = "hybrid"
+
+    def __init__(self, local: LLMProvider, cloud: LLMProvider) -> None:
+        self.local = local
+        self.cloud = cloud
+        self.model = f"{local.model} (local) / {cloud.model} (fallback)"
+
+    def chat(self, messages: Messages, temperature: Optional[float] = None) -> str:
+        if self.local.available():
+            try:
+                return self.local.chat(messages, temperature)
+            except ProviderError as exc:
+                log.warning("Local LLM failed (%s); falling back to %s", exc, self.cloud.name)
+        else:
+            log.info("Local LLM unavailable; using %s fallback", self.cloud.name)
+        return self.cloud.chat(messages, temperature)
+
+    def stream(self, messages: Messages, temperature: Optional[float] = None) -> Iterator[str]:
+        if not self.local.available():
+            log.info("Local LLM unavailable; using %s fallback", self.cloud.name)
+            yield from self.cloud.stream(messages, temperature)
+            return
+        produced = False
+        try:
+            for piece in self.local.stream(messages, temperature):
+                produced = True
+                yield piece
+        except ProviderError as exc:
+            if produced:
+                raise ProviderError(
+                    "Local LLM connection dropped mid-answer; please retry the question."
+                ) from exc
+            log.warning("Local LLM stream failed (%s); falling back to %s", exc, self.cloud.name)
+            yield from self.cloud.stream(messages, temperature)
+
+    def local_status(self) -> dict:
+        reachable = self.local.available()
+        return {"ok": True, "configured": True, "reachable": reachable,
+                "detail": (f"local '{self.local.model}' reachable; answers use it first"
+                           if reachable else
+                           "local LLM offline; cloud fallback active"),
+                "model": self.local.model}
+
+    def health(self) -> Tuple[bool, str]:
+        # Readiness must not fail just because the laptop is off: the cloud
+        # fallback keeps chat working. Only both-down is unhealthy.
+        cloud_ok, cloud_detail = self.cloud.health()
+        local_ok = self.local.available()
+        if local_ok:
+            return True, f"Local LLM '{self.local.model}' reachable (cloud fallback ready)"
+        if cloud_ok:
+            return True, f"Local LLM offline; {cloud_detail}"
+        return False, f"Local LLM offline and cloud unhealthy: {cloud_detail}"
+
+
+
 class FakeLLM(LLMProvider):
     """Deterministic provider for tests and offline demos: answers from the supplied context."""
 
@@ -288,9 +406,10 @@ _provider: Optional[LLMProvider] = None
 def build_llm_provider(s: Settings) -> LLMProvider:
     if s.LLM_PROVIDER == "fake":
         return FakeLLM()
-    if s.LLM_PROVIDER == "openai":
-        return OpenAICompatibleProvider(s)
-    return OllamaProvider(s)
+    cloud: LLMProvider = OpenAICompatibleProvider(s) if s.LLM_PROVIDER == "openai" else OllamaProvider(s)
+    if s.LOCAL_LLM_BASE_URL:
+        return HybridLLMProvider(LocalLLMProvider(s), cloud)
+    return cloud
 
 
 def get_llm() -> LLMProvider:

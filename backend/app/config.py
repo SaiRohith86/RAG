@@ -75,6 +75,22 @@ class Settings(BaseSettings):
     OPENAI_MODEL: str = "gpt-4o-mini"
     LLM_TEMPERATURE: float = 0.1
     LLM_TIMEOUT_SECONDS: int = 120
+    # --- Hybrid local-first LLM (optional) ---
+    # When LOCAL_LLM_BASE_URL is set (and LLM_PROVIDER is not fake), chat,
+    # query-rewrite and judge calls first try a local model reached through
+    # a token-protected proxy/tunnel in front of Ollama on your own machine
+    # (see scripts/ollama_proxy.py — NEVER tunnel raw Ollama port 11434,
+    # it has no auth). If the local endpoint is unreachable, times out on
+    # the availability probe, or errors before producing any output, the
+    # request transparently falls back to the configured provider above
+    # (e.g. Groq). Empty base URL = feature off, behaviour unchanged.
+    # Example: LOCAL_LLM_BASE_URL=https://your-tunnel.example.com/v1
+    LOCAL_LLM_BASE_URL: str = ""
+    LOCAL_LLM_MODEL: str = "qwen3:8b"
+    LOCAL_LLM_API_KEY: str = ""  # bearer token the proxy requires
+    # Availability-probe timeout: how long to wait to learn the laptop is
+    # off before falling back. Generation itself uses LLM_TIMEOUT_SECONDS.
+    LOCAL_LLM_TIMEOUT_SECONDS: float = 3.0
 
     # --- Embeddings ---
     EMBEDDING_PROVIDER: Literal["local", "sentence-transformers", "openai", "fake"] = "local"
@@ -176,6 +192,17 @@ class Settings(BaseSettings):
             problems.append("LLM_PROVIDER=fake returns canned answers; set ollama or openai")
         if self.LLM_PROVIDER == "openai" and not self.OPENAI_API_KEY:
             problems.append("LLM_PROVIDER=openai but OPENAI_API_KEY is empty")
+        if self.LOCAL_LLM_BASE_URL and not self.LOCAL_LLM_API_KEY:
+            problems.append(
+                "LOCAL_LLM_BASE_URL is set but LOCAL_LLM_API_KEY is empty; "
+                "the local proxy must require a bearer token (never expose raw Ollama)"
+            )
+        if self.LOCAL_LLM_BASE_URL and not (
+            self.LOCAL_LLM_BASE_URL.startswith("https://")
+            or "localhost" in self.LOCAL_LLM_BASE_URL
+            or "127.0.0.1" in self.LOCAL_LLM_BASE_URL
+        ):
+            problems.append("LOCAL_LLM_BASE_URL must be https:// (the bearer token travels in a header)")
         if self.EMBEDDING_PROVIDER == "fake":
             problems.append("EMBEDDING_PROVIDER=fake gives meaningless search; set local or openai")
         if self.ADMIN_PASSWORD and (

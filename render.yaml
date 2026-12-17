@@ -51,6 +51,16 @@ services:
         value: openai/gpt-oss-20b   # llama-3.1-8b-instant was retired on Groq free tier 2026-08-16
       - key: OPENAI_API_KEY
         sync: false
+      # Hybrid local-first (optional): set these in Render > Environment
+      # to try Sai's laptop Ollama (via token-protected proxy + tunnel,
+      # scripts/ollama_proxy.py) before Groq. Leave unset = Groq only.
+      # Quick-tunnel URLs change on restart; update the value then.
+      - key: LOCAL_LLM_BASE_URL
+        sync: false
+      - key: LOCAL_LLM_API_KEY
+        sync: false
+      - key: LOCAL_LLM_MODEL
+        value: qwen3:8b
       - key: EMBEDDING_PROVIDER
         value: local
       # Free instance = 512 MB RAM. Small embedding batches + one

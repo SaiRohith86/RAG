@@ -42,6 +42,14 @@ def ready():
     ok, detail = llm.health()
     checks["llm"] = {"ok": ok, "detail": detail, "provider": llm.name, "model": llm.model}
 
+    # Hybrid local-first LLM: reported for visibility only. The laptop
+    # being off must never fail readiness — cloud fallback serves chat.
+    if hasattr(llm, "local_status"):
+        checks["local_llm"] = llm.local_status()
+    else:
+        checks["local_llm"] = {"ok": True, "configured": False,
+                               "detail": "not configured (cloud/local provider only)"}
+
     emb_ok, emb_detail = warmup.embedding_status()
     checks["embeddings"] = {"ok": emb_ok, "detail": emb_detail, "provider": s.EMBEDDING_PROVIDER}
 
@@ -53,6 +61,6 @@ def ready():
     # a hard readiness failure: chat over already-indexed docs still works.
     checks["worker"] = worker_status()
 
-    all_ok = all(c["ok"] for name, c in checks.items() if name not in ("redis", "worker"))
+    all_ok = all(c["ok"] for name, c in checks.items() if name not in ("redis", "worker", "local_llm"))
     return JSONResponse(status_code=200 if all_ok else 503,
                         content={"status": "ready" if all_ok else "not_ready", "checks": checks})

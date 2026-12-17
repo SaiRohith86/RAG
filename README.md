@@ -264,6 +264,20 @@ Notes:
 
 Any Docker host works the same way (Railway, Fly.io, a VPS, Azure Container Apps, AWS ECS...).
 
+### Hybrid: use your local Ollama when it's on, Groq otherwise
+
+Set `LOCAL_LLM_BASE_URL` + `LOCAL_LLM_API_KEY` on the deployed app and every LLM call (chat, query rewrite, judge) first tries your local model, falling back to the cloud provider automatically when your machine is off or unreachable — local answers also save cloud quota. `/ready` reports `local_llm.reachable` without failing when the laptop is off.
+
+Ollama has **no authentication — never tunnel its raw port 11434**. Run the included token-protected proxy on your machine and tunnel only that:
+
+```powershell
+$env:OLLAMA_PROXY_TOKEN = "<long random token>"
+python scripts\ollama_proxy.py          # 127.0.0.1:11435, chat/models only
+cloudflared tunnel --url http://localhost:11435
+```
+
+Then set `LOCAL_LLM_BASE_URL=https://<tunnel-hostname>/v1` and `LOCAL_LLM_API_KEY=<same token>` in Render → Environment. Quick tunnels get a new hostname on every restart (update the env var each time); a named Cloudflare tunnel (needs a domain) or Tailscale Funnel gives a stable URL. If a local answer drops mid-stream, the user is asked to retry rather than silently restarting on the cloud.
+
 \---
 
 ## Configuration
