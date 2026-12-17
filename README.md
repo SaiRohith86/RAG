@@ -19,13 +19,14 @@ It runs **fully local and free** with [Ollama](https://ollama.com) (default mode
 - **Self-correction**: if faithfulness is below the threshold, the answer is regenerated with a stricter prompt
 
 **Enterprise features**
-- JWT authentication with **roles**: `admin` (manage documents, users, traces) and `user` (chat)
+- JWT authentication with **roles**: `admin` (shared library, users, traces) and `user` (own private workspace + chat)
 - First admin created automatically from env; optional self-registration (off for invite-only companies)
 - **Rate limiting** per user / IP, separate chat limit (shared across instances when Redis is configured)
 - Upload validation: PDF / TXT / Markdown / DOCX, size limit, file-signature check, **SHA-256 duplicate detection**
 - **Background ingestion** with live status (`uploaded → parsing → chunking → indexing → indexed / failed`), auto-resume after restart; optional **Redis queue + worker** so indexing never blocks the API
 - Per-user **conversation history** with **thumbs up/down feedback** on answers (satisfaction % in admin stats)
-- **Document-level access control**: each document is `all`, `admin_only`, or `restricted` to named users — enforced in retrieval, not just the UI
+- **Per-user workspaces**: every user uploads into a private workspace only they (and admins) can search; admin uploads form the shared company library. Duplicate detection is scoped per workspace
+- **Document-level access control** (shared library): each shared document is `all`, `admin_only`, or `restricted` to named users — enforced in retrieval, not just the UI
 - **Audit log**: login, upload, delete, reindex, visibility and role changes, feedback
 - **Knowledge gaps**: admin report grouping unanswered / low-quality questions so missing documents are obvious
 - **Admin dashboard**: traces with retrieval-pipeline stages (vector/BM25/fusion/rerank scores + latencies), evaluation scores, usage stats, user management
@@ -270,12 +271,13 @@ Ollama needs a GPU-sized machine, so for a cheap cloud deploy point the app at a
 
 1. Push this repo to GitHub.
 2. Create a free API key at Groq.
-3. In Render: **New + → Blueprint**, pick the repo. `render.yaml` sets everything up. Fill in `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `OPENAI_API_KEY` (your Groq key) and `CORS_ORIGINS` (your Render URL, e.g. `https://enterprise-rag.onrender.com`).
-4. Wait for the deploy, open `/ready`, then sign in and upload documents.
+3. In Render, create a **free PostgreSQL** database first and copy its **Internal Database URL** (production refuses to start without `DATABASE_URL`; the free database expires after 30 days).
+4. In Render: **New + → Blueprint**, pick the repo. `render.yaml` sets everything up on the **free** plan. Fill in `ADMIN_EMAIL`, `ADMIN_PASSWORD` (12+ characters), `OPENAI_API_KEY` (your Groq key), `DATABASE_URL` (from step 3) and `CORS_ORIGINS` (your Render URL, e.g. `https://enterprise-rag.onrender.com`; fix it in Environment settings after the first deploy if the exact URL differs, then redeploy).
+5. Wait for the deploy, open `/ready`, sign in as admin and upload a shared document. Testers can then register their own account, upload documents into their private workspace, and chat over them.
 
 Notes:
-- The blueprint uses the **Starter** plan because uploaded files and the vector index need a **persistent disk**. On the **free** plan, remove the `disk:` block — it works, but the instance sleeps after ~15 minutes idle and **data is wiped on every restart/deploy**, so it's only good for demos.
-- For production, add a Render PostgreSQL database and set `DATABASE_URL` (required: production startup refuses an empty `DATABASE_URL`, open registration, localhost CORS, a fake LLM, or a weak `ADMIN_PASSWORD`).
+- The blueprint is a **public demo**: free plan (sleeps after ~15 minutes idle, ~1 minute to wake; uploaded files and the vector index are **wiped on every restart/deploy**), open registration via the explicit `PUBLIC_DEMO=true` opt-in, per-user workspaces so testers cannot see each other's documents, and a 25-document cap per user. For real company use set `ALLOW_REGISTRATION=false`, `PUBLIC_DEMO=false`, switch to the **Starter** plan and add a persistent disk mounted at `/app/data`.
+- **The demo never goes paid.** If the free LLM quota runs out, users see *"This free demo has reached its usage limit and is temporarily shut down. Please try again tomorrow."* instead of a provider error, and the owner gets an alert (log warning + `quota_exceeded` entry in the admin Audit tab + optional `ALERT_WEBHOOK_URL` POST, throttled to once/hour). To shut the demo down manually at any time, set `DEMO_SHUTDOWN=true` in Render → Environment: chat and registration return the shutdown message while health/login/documents keep working; set it back to `false` to reopen. For a zero-bill guarantee, do not add a payment card or enable a paid tier on the Groq/Render accounts.
 - The local embedding model needs roughly 300–500 MB RAM. On a 512 MB instance use `EMBEDDING_PROVIDER=openai` with an embeddings-capable API (Groq has no embeddings endpoint; OpenAI does).
 
 Any Docker host works the same way (Railway, Fly.io, a VPS, Azure Container Apps, AWS ECS...).
@@ -291,7 +293,11 @@ All settings come from environment variables / `.env`. See [`.env.example`](.env
 | `ENVIRONMENT` | `development` | `production` enforces a strong `SECRET_KEY` and no CORS `*` |
 | `SECRET_KEY` | `change-me-in-production` | JWT signing key — **set a random 32+ char value** |
 | `ADMIN_EMAIL` / `ADMIN_PASSWORD` | – | First admin account, created on startup |
-| `ALLOW_REGISTRATION` | `true` | Allow self sign-up (new accounts are `user`) |
+| `ALLOW_REGISTRATION` | `true` | Allow self sign-up (new accounts are `user`, each with a private workspace) |
+| `PUBLIC_DEMO` | `false` | Explicit opt-in that lets production run with open registration (public demo only) |
+| `DEMO_SHUTDOWN` | `false` | Manual kill switch: `true` = chat + registration 503 with shutdown message |
+| `ALERT_WEBHOOK_URL` | _(empty)_ | Optional JSON POST alert on quota/shutdown (throttled 1/hour/event) |
+| `MAX_DOCUMENTS_PER_USER` | `50` | Private-workspace document cap per user (`0` = unlimited; admins/shared unlimited) |
 | `CORS_ORIGINS` | `http://localhost:5173,...` | Comma-separated browser origins allowed |
 | `RATE_LIMIT_PER_MINUTE` / `CHAT_RATE_LIMIT_PER_MINUTE` | `120` / `20` | Per-user request limits |
 | `DATA_DIR` | `./data` | SQLite DB, uploads and vector index |
