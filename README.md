@@ -43,7 +43,8 @@ It runs **fully local and free** with [Ollama](https://ollama.com) (default mode
 * First admin created automatically from env; optional self-registration (off for invite-only companies)
 * **Rate limiting** per user / IP, separate chat limit (shared across instances when Redis is configured)
 * Upload validation: PDF / TXT / Markdown / DOCX, size limit, file-signature check, **SHA-256 duplicate detection**
-* **Background ingestion** with live status (`uploaded → parsing → chunking → indexing → indexed / failed`), auto-resume after restart; optional **Redis queue + worker** so indexing never blocks the API
+* **Scanned PDFs (OCR)**: pages with no extractable text are rendered and read with **Tesseract OCR**, then chunked/indexed/cited like normal text (mixed PDFs OCR only their scanned pages; status shows `OCR (scanned PDF)` while it runs)
+* **Background ingestion** with live status (`uploaded → parsing → ocr (scanned PDFs) → chunking → indexing → indexed / failed`), auto-resume after restart; optional **Redis queue + worker** so indexing never blocks the API
 * Per-user **conversation history**
 * **Admin dashboard**: traces with retrieved chunks and evaluation scores, usage stats, user management
 * **Structured JSON logs** with request IDs (`X-Request-ID`), `/health` (liveness) and `/ready` (readiness) probes
@@ -295,6 +296,10 @@ All settings come from environment variables / `.env`. See [`.env.example`](.env
 |`DATA\\\_DIR`|`./data`|SQLite DB, uploads and vector index|
 |`DATABASE\\\_URL`|*(SQLite)*|`postgresql://user:pass@host:5432/db` for Postgres|
 |`MAX\\\_UPLOAD\\\_MB`|`20`|Max upload size per file|
+|`OCR_ENABLED`|`true`|OCR scanned (image-only) PDF pages with Tesseract|
+|`OCR_MAX_PAGES`|`50`|Max scanned pages OCR'd per document (`render.yaml` sets `20` for free-tier RAM)|
+|`OCR_LANGUAGE` / `OCR_DPI`|`eng` / `200`|Tesseract language code(s) / render resolution|
+|`OCR_TESSERACT_PATH`|_(empty)_|Explicit tesseract binary path; empty = `PATH`, then default Windows install folder|
 |`REDIS\\\_URL`|*(empty)*|Optional Redis: ingestion queue + worker, shared rate limits, embedding cache. Empty = single-process mode|
 |`LLM\\\_PROVIDER`|`ollama`|`ollama`, `openai` (any compatible API) or `fake`|
 |`OLLAMA\\\_BASE\\\_URL`|`http://localhost:11434`|Where Ollama runs|
@@ -310,6 +315,35 @@ All settings come from environment variables / `.env`. See [`.env.example`](.env
 |`SELF\\\_CORRECTION` / `FAITHFULNESS\\\_THRESHOLD` / `MAX\\\_RETRIES`|`true` / `0.6` / `1`|Retry low-faithfulness answers (non-streaming endpoint)|
 
 Changing the embedding provider or model requires re-indexing documents (Documents page → re-index, or delete and upload again).
+
+### Scanned PDFs (OCR)
+
+A scanned PDF is just pictures of pages — there is no text to extract. When a PDF page yields no (or near-no) text, the app renders that page to an image and reads it with [Tesseract](https://github.com/tesseract-ocr/tesseract) (free, open-source), then chunks and indexes the result with normal page citations. This is **per page**: a mixed PDF (typed pages + scanned appendix) OCRs only the scanned pages, and a normal text PDF never touches OCR. While OCR runs, the document status shows `OCR (scanned PDF)`.
+
+Tesseract is a system binary, not a pip package — install it once:
+
+```powershell
+# Windows
+winget install -e --id UB-Mannheim.TesseractOCR
+tesseract --version   # verify (open a NEW terminal; the app also checks
+                      # C:\Program Files\Tesseract-OCR automatically)
+```
+
+```bash
+# Debian/Ubuntu
+sudo apt install tesseract-ocr
+# Docker / Render: already included in this app's image — nothing to do,
+# a redeploy picks it up automatically.
+```
+
+Honest limits:
+
+- **Slow**: seconds per page. A 50-page scan can take minutes; the document sits in `OCR (scanned PDF)` status meanwhile.
+- **Print only**: handwriting, faint/blurred scans and dense tables read poorly or not at all. If OCR finds no readable text, the upload fails with that message instead of indexing garbage.
+- **Page cap**: documents with more than `OCR_MAX_PAGES` scanned pages (default 50) are refused with a clear error rather than hanging the worker — split the PDF, or raise the cap if the server can take it.
+- **RAM on Render free**: free instances have 512 MB and OCR is the heaviest thing the app does, so `render.yaml` caps OCR at 20 pages. Large scans may still be slow or run out of memory on free; locally (your own machine) it is fine.
+- **Language**: `OCR_LANGUAGE=eng` by default. For other languages install the Tesseract language pack first (e.g. `sudo apt install tesseract-ocr-hin`, or tick it in the Windows installer) and set `OCR_LANGUAGE` (combinations work: `eng+hin`).
+- If Tesseract is missing, scanned uploads fail with install instructions in the error message; text PDFs are unaffected. Set `OCR_ENABLED=false` to turn the fallback off entirely.
 
 \---
 

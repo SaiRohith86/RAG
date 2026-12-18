@@ -44,7 +44,7 @@ export interface DocumentItem {
   id: number;
   filename: string;
   file_size: number;
-  status: "uploaded" | "parsing" | "chunking" | "indexing" | "indexed" | "failed";
+  status: "uploaded" | "parsing" | "ocr" | "chunking" | "indexing" | "indexed" | "failed";
   error_message: string | null;
   chunk_count: number;
   upload_time: string;

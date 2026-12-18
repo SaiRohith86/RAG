@@ -59,6 +59,19 @@ class Settings(BaseSettings):
     # 0 = unlimited.
     MAX_DOCUMENTS_PER_USER: int = 50
 
+    # --- OCR (scanned PDFs) ---
+    # Pages with no extractable text are rendered and OCR'd with Tesseract
+    # (system binary: winget install -e --id UB-Mannheim.TesseractOCR on
+    # Windows, apt install tesseract-ocr on Debian; the Docker image
+    # includes it). Text PDFs never use OCR. OCR is slow (seconds/page)
+    # and memory-heavy, hence the page cap — keep it low on small
+    # instances (Render free has 512 MB RAM; render.yaml sets 20).
+    OCR_ENABLED: bool = True
+    OCR_MAX_PAGES: int = 50  # max scanned pages OCR'd per document
+    OCR_LANGUAGE: str = "eng"  # Tesseract language code(s), e.g. "eng", "eng+hin"
+    OCR_DPI: int = 200  # render resolution; higher = slower, rarely better
+    OCR_TESSERACT_PATH: str = ""  # empty = PATH, then default Windows install folder
+
     # --- Redis (optional scaling layer) ---
     # Empty = single-process mode (in-process ingestion + rate limiting).
     # Set e.g. redis://localhost:6379/0 to use the ingestion queue + worker

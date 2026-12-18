@@ -76,7 +76,7 @@ def _recover_interrupted(session: Session) -> None:
     from backend.app.models import Document
     from backend.app.services.ingestion import schedule_ingestion
 
-    pending = ["uploaded", "parsing", "chunking", "indexing"]
+    pending = ["uploaded", "parsing", "ocr", "chunking", "indexing"]
     stuck = session.exec(select(Document).where(Document.status.in_(pending))).all()
     for d in stuck:
         logger.info("Re-queueing interrupted ingestion for document %s", d.id)

@@ -38,7 +38,7 @@ class Document(SQLModel, table=True):
     owner_id: Optional[int] = Field(default=None, foreign_key="user.id", index=True)
     stored_path: str = ""
     upload_time: datetime = Field(default_factory=utcnow)
-    # uploaded -> parsing -> chunking -> indexing -> indexed | failed
+    # uploaded -> parsing -> (ocr, scanned PDFs only) -> chunking -> indexing -> indexed | failed
     status: str = "uploaded"
     error_message: Optional[str] = None
     chunk_count: int = 0

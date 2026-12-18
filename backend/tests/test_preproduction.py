@@ -145,11 +145,11 @@ def test_concurrent_ingest_same_document_runs_once(client, admin_headers, monkey
     calls = []
     real_parse = ingestion.parse_file
 
-    def slow_parse(path):
+    def slow_parse(path, **kwargs):
         calls.append(path)
         started.set()
         release.wait(timeout=10)
-        return real_parse(path)
+        return real_parse(path, **kwargs)
 
     monkeypatch.setattr(ingestion, "parse_file", slow_parse)
     first = threading.Thread(target=ingestion.ingest_document, args=(doc_id,))

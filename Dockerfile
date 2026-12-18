@@ -21,6 +21,12 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 RUN groupadd --system app && useradd --system --gid app --create-home --home-dir /home/app app
 WORKDIR /app
 
+# Tesseract OCR engine (+ English data) for scanned-PDF uploads.
+# System binary, not a pip package; --no-install-recommends keeps it lean.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng \
+ && rm -rf /var/lib/apt/lists/*
+
 COPY backend/requirements.txt backend/requirements.txt
 RUN pip install -r backend/requirements.txt
 

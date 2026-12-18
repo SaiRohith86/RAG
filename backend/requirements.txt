@@ -22,6 +22,12 @@ rank-bm25==0.2.2
 # Document parsing
 pypdf==7.3.1
 python-docx==1.2.0
+# OCR fallback for scanned PDFs: pypdfium2 renders pages to images
+# (PDFium, no Poppler/Ghostscript needed), Pillow encodes the PNG.
+# The OCR engine itself is the Tesseract system binary (winget/apt;
+# included in the Docker image) — see README "Scanned PDFs (OCR)".
+pypdfium2==5.15.2
+Pillow==13.0.0
 
 # PostgreSQL (only used when DATABASE_URL points at Postgres)
 psycopg[binary]==3.2.13

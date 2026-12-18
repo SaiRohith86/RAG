@@ -5,7 +5,11 @@ import { useAuth } from "../auth";
 import { DocIcon, RefreshIcon, TrashIcon, UploadIcon } from "../components/Icons";
 
 const ACCEPT = ".pdf,.txt,.md,.docx";
-const BUSY = new Set(["uploaded", "parsing", "chunking", "indexing"]);
+const BUSY = new Set(["uploaded", "parsing", "ocr", "chunking", "indexing"]);
+
+// "ocr" = scanned PDF being read page by page; it is slow, so label it
+// plainly instead of showing the raw status.
+const STATUS_LABEL: Record<string, string> = { ocr: "OCR (scanned PDF)" };
 
 function formatSize(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
@@ -17,7 +21,8 @@ const STAGES = ["uploaded", "parsing", "chunking", "indexing", "indexed"];
 
 function ProcessingBar({ doc }: { doc: DocumentItem }) {
   if (doc.status === "indexed" || doc.status === "failed") return null;
-  const idx = Math.max(0, STAGES.indexOf(doc.status));
+  // OCR happens inside the parsing stage, just slower.
+  const idx = Math.max(0, STAGES.indexOf(doc.status === "ocr" ? "parsing" : doc.status));
   return (
     <div className="mt-1.5 pl-7" aria-label={`Processing: ${doc.status}`}>
       <div className="flex max-w-xs gap-1">
@@ -25,7 +30,7 @@ function ProcessingBar({ doc }: { doc: DocumentItem }) {
           <span key={st} title={st} className={`h-1.5 flex-1 rounded ${i <= idx ? "bg-indigo-500" : "bg-slate-200 dark:bg-slate-700"}`} />
         ))}
       </div>
-      <span className="text-[11px] capitalize text-slate-400">{doc.status}…</span>
+      <span className="text-[11px] capitalize text-slate-400">{STATUS_LABEL[doc.status] ?? doc.status}…</span>
     </div>
   );
 }
@@ -49,7 +54,7 @@ function StatusBadge({ doc }: { doc: DocumentItem }) {
   return (
     <span title={doc.error_message ?? undefined} className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset ${cls}`}>
       {BUSY.has(doc.status) && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-current" />}
-      {doc.status}
+      {STATUS_LABEL[doc.status] ?? doc.status}
     </span>
   );
 }

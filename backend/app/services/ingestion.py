@@ -117,7 +117,16 @@ def _ingest_document(document_id: int) -> None:
             # throughout, so it stays searchable during the reindex.
             if not had_index:
                 _set_status(session, doc, "parsing")
-            pages = parse_file(resolve_stored_path(doc.stored_path, s.upload_dir))
+
+            def _ocr_started(n_pages: int) -> None:
+                # Scanned pages found: OCR is the slow part (seconds per
+                # page), so say so instead of sitting on "parsing".
+                log.info("Document %s: OCR-ing %d scanned page(s)", doc.id, n_pages)
+                if not had_index:
+                    _set_status(session, doc, "ocr")
+
+            pages = parse_file(resolve_stored_path(doc.stored_path, s.upload_dir),
+                               on_ocr_start=_ocr_started)
 
             if not had_index:
                 _set_status(session, doc, "chunking")

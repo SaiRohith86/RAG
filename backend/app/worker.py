@@ -7,7 +7,7 @@ Run it next to the API when ``REDIS_URL`` is set:
 The API pushes document ids onto a Redis list; this process pops them
 (one at a time) and runs the same ``ingest_document`` pipeline the
 in-process thread pool uses, so document statuses
-(uploaded -> parsing -> chunking -> indexing -> indexed/failed) behave
+(uploaded -> parsing -> ocr -> chunking -> indexing -> indexed/failed) behave
 identically. After each job it publishes a BM25-reload message so API
 processes refresh their keyword index.
 
