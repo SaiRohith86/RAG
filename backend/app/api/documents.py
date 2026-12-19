@@ -1,9 +1,10 @@
 """Document library: per-user workspaces plus the shared company library.
 
 Regular users upload into their own private workspace (owner_id set) and
-can delete/reindex only their own documents. Admin uploads are shared
-(owner_id NULL) and admins manage everything. Listing, retrieval and
-citations are scoped by services.access.can_access.
+can delete/reindex only their own documents — admins cannot read, manage
+or retrieve private documents either (aggregate stats only). Admin
+uploads are shared (owner_id NULL) and admins manage the shared library.
+Listing, retrieval and citations are scoped by services.access.can_access.
 """
 import hashlib
 import json
@@ -99,12 +100,10 @@ class VisibilityIn(BaseModel):
 def set_visibility(document_id: int, body: VisibilityIn, admin: User = Depends(require_admin),
                    session: Session = Depends(get_session)):
     doc = session.get(Document, document_id)
-    if not doc:
+    if not doc or doc.owner_id is not None:
+        # Private documents are owner-only, admins included: answer 404 so
+        # the response does not even confirm the document exists.
         raise HTTPException(status_code=404, detail="Document not found")
-    if doc.owner_id is not None:
-        raise HTTPException(status_code=400,
-                            detail="Private workspace documents are visible only to their owner; "
-                                   "visibility applies to shared documents")
     assert body.visibility in VISIBILITIES
     doc.visibility = body.visibility
     doc.allowed_user_ids_json = json.dumps(sorted(set(body.allowed_user_ids))) \
@@ -229,8 +228,9 @@ def document_detail(document_id: int, user: User = Depends(get_current_user),
                     session: Session = Depends(get_session)):
     """Drawer data: metadata, chunk preview, how often cited.
 
-    Admins see any document; users only their own (403 for shared docs
-    they can read but do not own, 404 for other users' private docs)."""
+    Owners see their private documents; admins see shared documents.
+    Everyone else gets 403 for shared docs they can read but do not own,
+    and 404 for private docs that are not theirs (admins included)."""
     doc = _manageable_or_404(document_id, user, session)
     chunks = session.exec(select(Chunk).where(Chunk.document_id == doc.id)
                           .order_by(Chunk.id).limit(20)).all()

@@ -22,6 +22,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     setUnauthorizedHandler(logout);
+    // Returning from Google sign-in: the backend left a one-shot httpOnly
+    // cookie; trade it for the normal JWT, then clean the URL.
+    if (window.location.hash.includes("google=1")) {
+      window.history.replaceState(null, "", "#/chat");
+      api
+        .googleExchange()
+        .then((r) => {
+          tokenStore.set(r.access_token);
+          setUser(r.user);
+        })
+        .catch(() => tokenStore.clear())
+        .finally(() => setLoading(false));
+      return;
+    }
     if (!tokenStore.get()) {
       setLoading(false);
       return;

@@ -22,6 +22,16 @@ services:
         sync: false
       - key: CORS_ORIGINS
         sync: false          # e.g. https://enterprise-rag.onrender.com
+      # Optional Google sign-in: create a free OAuth Web client in Google
+      # Cloud Console, register https://<this-service>.onrender.com/api/auth/google/callback
+      # as its redirect URI, then fill these in Render > Environment.
+      # Leave unset = email/password only.
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_REDIRECT_URI
+        sync: false
       # Public demo: testers register and get a private workspace.
       # PUBLIC_DEMO is the explicit opt-in production requires for this.
       - key: ALLOW_REGISTRATION

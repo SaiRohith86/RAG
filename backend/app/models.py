@@ -16,6 +16,9 @@ class User(SQLModel, table=True):
     full_name: str = ""
     hashed_password: str
     role: str = "user"  # "admin" | "user"
+    # Google account id ("sub" claim) when the user signed in with Google;
+    # NULL for password-only accounts. Linking is by verified email.
+    google_sub: Optional[str] = Field(default=None, index=True, unique=True)
     is_active: bool = True
     created_at: datetime = Field(default_factory=utcnow)
 
@@ -32,8 +35,9 @@ class Document(SQLModel, table=True):
     filename: str
     file_size: int
     content_hash: str = Field(index=True)
-    # Per-user workspace: owner_id set = private to that user (admins can
-    # still manage it). NULL = shared/company library, the original
+    # Per-user workspace: owner_id set = private to that user ONLY (admins
+    # see aggregate counts/storage, never the content). NULL = shared
+    # company library, the original
     # enterprise behavior; admin uploads are shared, user uploads private.
     owner_id: Optional[int] = Field(default=None, foreign_key="user.id", index=True)
     stored_path: str = ""

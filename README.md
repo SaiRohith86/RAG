@@ -39,13 +39,15 @@ It runs **fully local and free** with [Ollama](https://ollama.com) (default mode
 
 **Enterprise features**
 
-* JWT authentication with **roles**: `admin` (manage documents, users, traces) and `user` (chat)
+* JWT authentication with **roles**: `admin` (shared library, users, own traces) and `user` (own private workspace + chat); optional **Sign in with Google** alongside email/password
 * First admin created automatically from env; optional self-registration (off for invite-only companies)
 * **Rate limiting** per user / IP, separate chat limit (shared across instances when Redis is configured)
 * Upload validation: PDF / TXT / Markdown / DOCX, size limit, file-signature check, **SHA-256 duplicate detection**
 * **Scanned PDFs (OCR)**: pages with no extractable text are rendered and read with **Tesseract OCR**, then chunked/indexed/cited like normal text (mixed PDFs OCR only their scanned pages; status shows `OCR (scanned PDF)` while it runs)
 * **Background ingestion** with live status (`uploaded → parsing → ocr (scanned PDFs) → chunking → indexing → indexed / failed`), auto-resume after restart; optional **Redis queue + worker** so indexing never blocks the API
 * Per-user **conversation history**
+* **Per-user workspaces (private by design)**: every user uploads into a private workspace only they can search — admins cannot read private documents, chunks or questions, they see aggregate counts/storage only. Admin uploads form the shared company library. Duplicate detection is scoped per workspace
+* **Knowledge gaps**: admin report grouping their own unanswered / low-quality questions so missing documents are obvious (other users' questions stay private)
 * **Admin dashboard**: traces with retrieved chunks and evaluation scores, usage stats, user management
 * **Structured JSON logs** with request IDs (`X-Request-ID`), `/health` (liveness) and `/ready` (readiness) probes
 * Secure defaults: CORS allow-list from env, security headers, refuses to start in production with a weak `SECRET\\\_KEY`
@@ -281,6 +283,21 @@ Then set `LOCAL_LLM_BASE_URL=https://<tunnel-hostname>/v1` and `LOCAL_LLM_API_KE
 
 \---
 
+### Sign in with Google (optional, free)
+
+Email/password always works. To also offer **Continue with Google**:
+
+1. In [Google Cloud Console](https://console.cloud.google.com/) create (or pick) a project — no billing account or card is needed for OAuth.
+2. APIs & Services → OAuth consent screen: External, app name + your email, scopes `openid`, `email`, `profile`. While the app is in *Testing*, add testers under Test users; publish it when ready for anyone.
+3. APIs & Services → Credentials → Create credentials → OAuth client ID → **Web application**. Add the authorized redirect URI exactly: `https://<your-service>.onrender.com/api/auth/google/callback` (locally `http://localhost:8000/api/auth/google/callback`).
+4. Set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `GOOGLE_REDIRECT_URI` (the same URI) in Render → Environment (or local `.env`) and redeploy/restart. The button appears only when configured.
+
+First Google sign-in creates a normal `user` account with a private workspace (registration gates still apply); if the verified Google email matches an existing password account, the two are linked and password login keeps working. The app issues its own JWT — Google tokens are never stored.
+
+### Privacy model
+
+Private workspaces are owner-only, **admins included**: an admin cannot list, open, retrieve, reindex or delete another user's private documents, and cannot read their chat questions, answers or traces. The admin dashboard shows aggregates for private workspaces (document count, storage, chunks) and audit events with private filenames redacted. Shared-library documents remain fully admin-managed, and account management (roles, enable/disable) is unchanged.
+
 ## Configuration
 
 All settings come from environment variables / `.env`. See [`.env.example`](.env.example) for the full list with comments.
@@ -290,7 +307,9 @@ All settings come from environment variables / `.env`. See [`.env.example`](.env
 |`ENVIRONMENT`|`development`|`production` enforces a strong `SECRET\\\_KEY` and no CORS `\\\*`|
 |`SECRET\\\_KEY`|`change-me-in-production`|JWT signing key — **set a random 32+ char value**|
 |`ADMIN\\\_EMAIL` / `ADMIN\\\_PASSWORD`|–|First admin account, created on startup|
-|`ALLOW\\\_REGISTRATION`|`true`|Allow self sign-up (new accounts are `user`)|
+|`ALLOW\\\_REGISTRATION`|`true`|Allow self sign-up (new accounts are `user`, each with a private workspace)|
+|`GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`|_(empty)_|Optional Google sign-in; empty = button hidden. Free OAuth Web client, no billing|
+|`GOOGLE_REDIRECT_URI`|_(derived)_|Must match the redirect URI registered in Google Cloud exactly, e.g. `https://your-app.onrender.com/api/auth/google/callback`|
 |`CORS\\\_ORIGINS`|`http://localhost:5173,...`|Comma-separated browser origins allowed|
 |`RATE\\\_LIMIT\\\_PER\\\_MINUTE` / `CHAT\\\_RATE\\\_LIMIT\\\_PER\\\_MINUTE`|`120` / `20`|Per-user request limits|
 |`DATA\\\_DIR`|`./data`|SQLite DB, uploads and vector index|
@@ -357,6 +376,7 @@ Interactive docs at `/api/docs`. All `/api/\\\*` routes except auth need `Author
 |GET|`/ready`|public|Readiness: database, vector store, LLM (model pulled?), embeddings|
 |POST|`/api/auth/register`|public|Create account (first account ever becomes admin)|
 |POST|`/api/auth/login/json`|public|Email + password → JWT|
+|GET|`/api/auth/google/login`|public|Start Google sign-in (404 when not configured)|
 |GET|`/api/auth/me`|user|Current user|
 |GET / PATCH|`/api/auth/users\\\[/{id}]`|admin|List users, change role, enable/disable|
 |GET|`/api/documents`|user|Document library with status|
@@ -366,7 +386,7 @@ Interactive docs at `/api/docs`. All `/api/\\\*` routes except auth need `Author
 |POST|`/api/chat/stream`|user|Ask a question — SSE events `meta` (citations), `token`, `done` / `error`|
 |POST|`/api/chat`|user|Ask a question — full JSON answer with evaluation + self-correction|
 |GET / DELETE|`/api/chat/conversations\\\[/{id}]`|user|Your conversations and messages|
-|GET|`/api/admin/traces\\\[/{id}]`|admin|Query traces with retrieved chunks and scores|
+|GET|`/api/admin/traces\\\[/{id}]`|admin|Admin's own traces with retrieved chunks, scores, pipeline stages (other users' questions are private)|
 |GET|`/api/admin/stats`|admin|Usage and quality stats|
 
 Example:

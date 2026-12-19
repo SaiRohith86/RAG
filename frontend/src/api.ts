@@ -99,6 +99,12 @@ export interface Stats {
   avg_faithfulness: number | null;
   avg_answer_relevancy: number | null;
   avg_latency_ms: number | null;
+  // Private workspaces are aggregate-only for admins (no filenames/content).
+  private_documents: number;
+  shared_documents: number;
+  private_storage_bytes: number;
+  shared_storage_bytes: number;
+  private_chunks: number;
   feedback_up: number;
   feedback_down: number;
   satisfaction_pct: number | null;
@@ -196,6 +202,9 @@ export const api = {
       body: JSON.stringify({ email, password, full_name }),
     }),
   me: () => request<User>("/api/auth/me"),
+  googleStatus: () => request<{ enabled: boolean }>("/api/auth/google/status"),
+  googleExchange: () =>
+    request<{ access_token: string; user: User }>("/api/auth/google/exchange", { method: "POST" }),
   users: () => request<User[]>("/api/auth/users"),
   updateUser: (id: number, body: Partial<Pick<User, "role" | "is_active">>) =>
     request<User>(`/api/auth/users/${id}`, { method: "PATCH", body: JSON.stringify(body) }),

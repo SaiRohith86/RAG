@@ -1,4 +1,11 @@
-"""Admin: traces, stats, knowledge gaps, audit log."""
+"""Admin: traces, stats, knowledge gaps, audit log.
+
+Privacy rule: private workspaces are owner-only, admins included. So this
+API shows an admin only their OWN traces/questions (plus system traces
+with no user), aggregate counts/storage for private documents, and audit
+rows with private filenames redacted. Shared-library documents and
+account management stay fully admin-visible.
+"""
 import json
 import re
 from datetime import datetime
@@ -59,18 +66,22 @@ def _summary(t: Trace, email: Optional[str]) -> dict:
 
 @router.get("/traces", response_model=List[TraceSummary])
 def list_traces(limit: int = Query(50, ge=1, le=500), offset: int = Query(0, ge=0),
-                _: User = Depends(require_admin), session: Session = Depends(get_session)):
+                admin: User = Depends(require_admin), session: Session = Depends(get_session)):
+    # Only the admin's own questions (and user-less system traces): other
+    # users' questions/answers are private, even from admins.
     rows = session.exec(
         select(Trace, User.email).join(User, Trace.user_id == User.id, isouter=True)
+        .where((Trace.user_id == admin.id) | (Trace.user_id.is_(None)))
         .order_by(Trace.timestamp.desc()).offset(offset).limit(limit)
     ).all()
     return [TraceSummary(**_summary(t, email)) for t, email in rows]
 
 
 @router.get("/traces/{trace_id}", response_model=TraceDetail)
-def get_trace(trace_id: str, _: User = Depends(require_admin), session: Session = Depends(get_session)):
+def get_trace(trace_id: str, admin: User = Depends(require_admin), session: Session = Depends(get_session)):
     t = session.get(Trace, trace_id)
-    if not t:
+    if not t or (t.user_id is not None and t.user_id != admin.id):
+        # 404, not 403: do not confirm another user's trace exists.
         raise HTTPException(status_code=404, detail="Trace not found")
     email = session.get(User, t.user_id).email if t.user_id and session.get(User, t.user_id) else None
     chunks = session.exec(select(TraceChunk).where(TraceChunk.trace_id == t.id)
@@ -106,6 +117,12 @@ def stats(_: User = Depends(require_admin), session: Session = Depends(get_sessi
 
     avg = session.exec(select(func.avg(Trace.faithfulness_score), func.avg(Trace.answer_relevancy_score),
                               func.avg(Trace.latency_ms))).one()
+
+    def doc_sum(column, *where):
+        q = select(func.coalesce(func.sum(column), 0)).select_from(Document)
+        for w in where:
+            q = q.where(w)
+        return int(session.exec(q).one())
     return {
         "users": count(User),
         "documents": count(Document),
@@ -120,6 +137,12 @@ def stats(_: User = Depends(require_admin), session: Session = Depends(get_sessi
         "feedback_down": count(Feedback, Feedback.rating == "down"),
         "satisfaction_pct": (round(100 * count(Feedback, Feedback.rating == "up") /
                                    max(1, count(Feedback)), 1) if count(Feedback) else None),
+        # Private workspaces: aggregates only, never filenames/content.
+        "private_documents": count(Document, Document.owner_id.is_not(None)),
+        "shared_documents": count(Document, Document.owner_id.is_(None)),
+        "private_storage_bytes": doc_sum(Document.file_size, Document.owner_id.is_not(None)),
+        "shared_storage_bytes": doc_sum(Document.file_size, Document.owner_id.is_(None)),
+        "private_chunks": doc_sum(Document.chunk_count, Document.owner_id.is_not(None)),
         "bm25_chunks": bm25_service.size,
         "vector_chunks": get_vector_store().count(),
     }
@@ -152,9 +175,15 @@ def _normalize_question(q: str) -> str:
 
 @router.get("/unanswered")
 def unanswered(limit: int = Query(50, ge=1, le=200), scan: int = Query(1000, ge=1, le=5000),
-               _: User = Depends(require_admin), session: Session = Depends(get_session)):
-    """Grouped unanswered/low-quality questions = knowledge gaps to fill."""
-    traces = session.exec(select(Trace).order_by(Trace.timestamp.desc()).limit(scan)).all()
+               admin: User = Depends(require_admin), session: Session = Depends(get_session)):
+    """Grouped unanswered/low-quality questions = knowledge gaps to fill.
+
+    Scoped to the admin's own questions: other users' questions are
+    private, so their gaps cannot be mined here.
+    """
+    traces = session.exec(
+        select(Trace).where((Trace.user_id == admin.id) | (Trace.user_id.is_(None)))
+        .order_by(Trace.timestamp.desc()).limit(scan)).all()
     chunk_counts = dict(session.exec(
         select(TraceChunk.trace_id, func.count()).group_by(TraceChunk.trace_id)).all())
     best_scores = dict(session.exec(
@@ -191,9 +220,19 @@ class AuditOut(BaseModel):
 @router.get("/audit", response_model=List[AuditOut])
 def audit_log(limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0),
               action: Optional[str] = Query(None),
-              _: User = Depends(require_admin), session: Session = Depends(get_session)):
+              admin: User = Depends(require_admin), session: Session = Depends(get_session)):
     q = select(AuditLog).order_by(AuditLog.created_at.desc(), AuditLog.id.desc())
     if action:
         q = q.where(AuditLog.action == action)
     rows = session.exec(q.offset(offset).limit(limit)).all()
-    return [AuditOut(**r.model_dump()) for r in rows]
+    out = []
+    for r in rows:
+        data = r.model_dump()
+        # Document actions by non-admins are private-workspace documents
+        # (only admins upload shared), and their details carry the
+        # filename. Redact it: admins see that an upload happened, not
+        # what the file was called.
+        if r.action.startswith("document.") and r.user_id != admin.id:
+            data["details"] = "private workspace document (filename hidden)"
+        out.append(AuditOut(**data))
+    return out

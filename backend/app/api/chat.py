@@ -200,7 +200,7 @@ def submit_feedback(body: FeedbackIn, user: User = Depends(get_current_user),
                     session: Session = Depends(get_session)):
     """Thumbs up/down on an answer; re-rating updates the same row."""
     trace = session.get(Trace, body.trace_id)
-    if not trace or (trace.user_id != user.id and user.role != "admin"):
+    if not trace or trace.user_id != user.id:
         raise HTTPException(status_code=404, detail="Answer not found")
     row = session.exec(select(Feedback).where(Feedback.user_id == user.id,
                                               Feedback.trace_id == body.trace_id)).first()

@@ -3,6 +3,7 @@ import { api, type AuditEntry, type KnowledgeGap, type PipelineStage, type Stats
 import { useAuth } from "../auth";
 import { CloseIcon, RefreshIcon } from "../components/Icons";
 import { SkeletonRows, Toasts, useToasts } from "../components/Toast";
+import { useSlowFlag, WakingNotice } from "../components/SlowNotice";
 
 function Score({ value }: { value: number | null }) {
   if (value === null || value === undefined)
@@ -93,6 +94,7 @@ export default function AdminPage() {
   const [onlyLowFaith, setOnlyLowFaith] = useState(false);
   const [onlySlow, setOnlySlow] = useState(false);
   const [initialLoading, setInitialLoading] = useState(true);
+  const slow = useSlowFlag(initialLoading);
   const { toasts, toast } = useToasts();
   const [audit, setAudit] = useState<AuditEntry[]>([]);
 
@@ -149,7 +151,10 @@ export default function AdminPage() {
         <div className="flex items-center justify-between">
           <div>
             <h1 className="text-2xl font-semibold">Admin dashboard</h1>
-            <p className="text-sm text-slate-500 dark:text-slate-400">Query traces, answer quality and user access</p>
+            <p className="text-sm text-slate-500 dark:text-slate-400">
+              Your traces, answer quality and user access. Private workspaces are owner-only —
+              you see counts and storage, never their documents or questions.
+            </p>
           </div>
           <div className="flex items-center gap-3">
             {lastUpdated && (
@@ -168,11 +173,12 @@ export default function AdminPage() {
           </div>
         </div>
         {error && <div className="rounded-lg bg-red-50 px-4 py-2.5 text-sm text-red-700 dark:bg-red-950/50 dark:text-red-300">{error}</div>}
+        {initialLoading && slow && <WakingNotice />}
 
         {stats && (
           <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
             <StatCard label="Queries" value={stats.queries} hint={`${stats.conversations} conversations`} />
-            <StatCard label="Documents" value={stats.documents_indexed} hint={`${stats.documents} total · ${stats.documents_failed} failed`} />
+            <StatCard label="Documents" value={stats.documents_indexed} hint={`${stats.documents} total · ${stats.documents_failed} failed · ${stats.private_documents} private / ${stats.shared_documents} shared`} />
             <StatCard label="Avg faithfulness" value={fmt(stats.avg_faithfulness)} hint={`relevancy ${fmt(stats.avg_answer_relevancy)}`} />
             <StatCard label="Avg latency" value={stats.avg_latency_ms ? `${(stats.avg_latency_ms / 1000).toFixed(1)}s` : "–"} hint={`${stats.users} users`} />
             <StatCard label="Satisfaction" value={stats.satisfaction_pct !== null ? `${stats.satisfaction_pct}%` : "–"} hint={`${stats.feedback_up} 👍 · ${stats.feedback_down} 👎`} />
@@ -236,7 +242,10 @@ export default function AdminPage() {
                   <tr><td colSpan={9}><SkeletonRows /></td></tr>
                 ) : traces.length === 0 && (
                   <tr>
-                    <td colSpan={9} className="px-4 py-10 text-center text-slate-500">No queries yet.</td>
+                    <td colSpan={9} className="px-4 py-10 text-center text-slate-500">
+                      No queries from your account yet. Other users' questions are private and are
+                      not shown here.
+                    </td>
                   </tr>
                 )}
                 {traces

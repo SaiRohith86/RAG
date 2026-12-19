@@ -4,6 +4,8 @@ import { api, streamChat, type ChatMessage, type Citation, type Conversation, ty
 import { Toasts, useToasts } from "../components/Toast";
 import { useAuth } from "../auth";
 import { ChatIcon, CloseIcon, PlusIcon, SendIcon, StopIcon, TrashIcon } from "../components/Icons";
+import { SkeletonRows } from "../components/Toast";
+import { useSlowFlag, WakingNotice } from "../components/SlowNotice";
 
 // Shown only when no indexed documents are visible to this user; once
 // documents exist, suggestions are derived from those (scoped) documents.
@@ -133,13 +135,20 @@ export default function ChatPage() {
   const [takingLong, setTakingLong] = useState(false);
   const [stage, setStage] = useState<"searching" | "reranking" | "writing" | null>(null);
   const [docs, setDocs] = useState<DocumentItem[]>([]);
+  const [convLoading, setConvLoading] = useState(true);
+  const convSlow = useSlowFlag(convLoading);
   const { toasts, toast } = useToasts();
   const { user } = useAuth();
   const abortRef = useRef<AbortController | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
 
   const loadConversations = useCallback(
-    () => api.conversations().then(setConversations).catch((e) => setError(`Could not load conversations: ${(e as Error).message}`)),
+    () =>
+      api
+        .conversations()
+        .then(setConversations)
+        .catch((e) => setError(`Could not load conversations: ${(e as Error).message}`))
+        .finally(() => setConvLoading(false)),
     [],
   );
   useEffect(() => {
@@ -252,7 +261,19 @@ export default function ChatPage() {
           </button>
         </div>
         <div className="flex-1 space-y-0.5 overflow-y-auto px-2 pb-3">
-          {conversations.length === 0 && <p className="px-2 py-4 text-xs text-slate-500">No conversations yet.</p>}
+          {convLoading ? (
+            <div>
+              <SkeletonRows rows={4} />
+              {convSlow && <WakingNotice className="mx-1 text-xs" />}
+            </div>
+          ) : (
+            conversations.length === 0 && (
+              <p className="px-2 py-4 text-xs leading-relaxed text-slate-500">
+                No conversations yet. Ask your first question below — your history stays private to
+                your account.
+              </p>
+            )
+          )}
           {conversations.map((c) => (
             <div
               key={c.id}
@@ -298,6 +319,12 @@ export default function ChatPage() {
                 {user?.full_name ? `Hi ${user.full_name.split(" ")[0]}, ask anything about your documents` : "Ask anything about your documents"}
               </h2>
               <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Answers are grounded in the indexed documents and cite their sources.</p>
+              {!docs.some((d) => d.status === "indexed") && (
+                <p className="mt-2 max-w-md text-sm text-slate-500 dark:text-slate-400">
+                  No indexed documents yet — upload a PDF, TXT, Markdown or DOCX file in Documents
+                  (scanned PDFs work too), wait for it to finish indexing, then ask about it here.
+                </p>
+              )}
               {docs.some((d) => d.status === "indexed") && (
                 <p className="mt-2 text-xs font-medium text-slate-400">
                   Searching {docs.filter((d) => d.status === "indexed").length} documents ·{" "}
@@ -354,7 +381,8 @@ export default function ChatPage() {
                       )}
                       {m.streaming && takingLong && (
                         <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                          Still working — local models can take a while. You can stop and retry.
+                          Still working — the server may be waking up, indexing, or the model is
+                          thinking. You can keep waiting, or stop and retry.
                         </div>
                       )}
                       {m.error && <div className="mt-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950/50 dark:text-red-300">{m.error}</div>}

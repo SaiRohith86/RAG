@@ -6,6 +6,7 @@ import AdminPage from "./pages/AdminPage";
 import ChatPage from "./pages/ChatPage";
 import DocumentsPage from "./pages/DocumentsPage";
 import LoginPage from "./pages/LoginPage";
+import { useSlowFlag, WakingNotice } from "./components/SlowNotice";
 
 type Page = "chat" | "documents" | "admin";
 
@@ -32,9 +33,22 @@ function usePage(): [Page, (p: Page) => void] {
 export default function App() {
   const { user, loading, logout } = useAuth();
   const [page, go] = usePage();
+  const slow = useSlowFlag(loading);
 
   if (loading) {
-    return <div className="grid h-full place-items-center text-sm text-slate-500">Loading…</div>;
+    return (
+      <div className="grid h-full place-items-center p-6">
+        <div className="w-full max-w-sm space-y-4 text-center">
+          <div className="space-y-2" aria-label="Loading">
+            <div className="mx-auto h-10 w-40 animate-pulse rounded-lg bg-slate-200 dark:bg-slate-800" />
+            <div className="h-4 animate-pulse rounded bg-slate-100 dark:bg-slate-800" />
+            <div className="h-4 animate-pulse rounded bg-slate-100 dark:bg-slate-800" />
+          </div>
+          <p className="text-sm text-slate-500">Loading your workspace…</p>
+          {slow && <WakingNotice />}
+        </div>
+      </div>
+    );
   }
   if (!user) return <LoginPage />;
 

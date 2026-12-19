@@ -42,6 +42,16 @@ class Settings(BaseSettings):
     # log warning + admin Audit tab entry only. No email/SMTP is sent.
     ALERT_WEBHOOK_URL: str = ""
     ADMIN_EMAIL: str = ""
+    # --- Google sign-in (optional, free) ---
+    # Empty client id/secret = feature off, email/password only. Create an
+    # OAuth 2.0 Web client in Google Cloud Console (no billing/card needed)
+    # and register the redirect URI below there exactly. Empty redirect URI
+    # derives <this server>/api/auth/google/callback from the request, which
+    # is fine locally; set it explicitly in production (proxies can hide the
+    # public scheme/host from the app).
+    GOOGLE_CLIENT_ID: str = ""
+    GOOGLE_CLIENT_SECRET: str = ""
+    GOOGLE_REDIRECT_URI: str = ""
     ADMIN_PASSWORD: str = ""
     CORS_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173"
 
@@ -223,6 +233,13 @@ class Settings(BaseSettings):
             or self.ADMIN_PASSWORD.lower() in ("admin", "password", "changeme", "change-me")
         ):
             problems.append("ADMIN_PASSWORD is too weak; use at least 12 characters")
+        if bool(self.GOOGLE_CLIENT_ID) != bool(self.GOOGLE_CLIENT_SECRET):
+            problems.append(
+                "GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET must be set together "
+                "(or both empty to disable Google sign-in)"
+            )
+        if self.GOOGLE_REDIRECT_URI and not self.GOOGLE_REDIRECT_URI.startswith("https://"):
+            problems.append("GOOGLE_REDIRECT_URI must be https:// in production")
         if not self.DATABASE_URL:
             problems.append(
                 "DATABASE_URL is empty; production must use PostgreSQL "

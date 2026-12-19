@@ -3,6 +3,7 @@ import { api, type DocumentDetail, type DocumentItem } from "../api";
 import { SkeletonRows, Toasts, useToasts } from "../components/Toast";
 import { useAuth } from "../auth";
 import { DocIcon, RefreshIcon, TrashIcon, UploadIcon } from "../components/Icons";
+import { useSlowFlag, WakingNotice } from "../components/SlowNotice";
 
 const ACCEPT = ".pdf,.txt,.md,.docx";
 const BUSY = new Set(["uploaded", "parsing", "ocr", "chunking", "indexing"]);
@@ -69,6 +70,7 @@ export default function DocumentsPage() {
   const [query, setQuery] = useState("");
   const [pending, setPending] = useState<Set<number>>(new Set());
   const [loading, setLoading] = useState(true);
+  const slow = useSlowFlag(loading);
   const [detail, setDetail] = useState<DocumentDetail | null>(null);
   const { toasts, toast } = useToasts();
   const fileRef = useRef<HTMLInputElement>(null);
@@ -147,7 +149,9 @@ export default function DocumentsPage() {
       load();
     });
 
-  const canManage = (d: DocumentItem) => isAdmin || (user != null && d.owner_id === user.id);
+  // Private docs are owner-only (admins included); admins manage shared.
+  const canManage = (d: DocumentItem) =>
+    d.owner_id !== null ? user != null && d.owner_id === user.id : isAdmin;
   const scopeBadge = (d: DocumentItem) =>
     d.owner_id === null ? "Shared" : user != null && d.owner_id === user.id ? "Mine" : "Private";
 
@@ -206,7 +210,10 @@ export default function DocumentsPage() {
           </div>
           <p className="mt-3 text-sm font-medium">{uploading ? "Uploading…" : "Drop files here or click to browse"}</p>
           <p className="mt-1 text-xs text-slate-500">
-            PDF, TXT, Markdown or DOCX · {isAdmin ? "your uploads join the shared library" : "your uploads stay private to your workspace"}
+            PDF, TXT, Markdown or DOCX ·{" "}
+            {isAdmin
+              ? "your uploads join the shared library"
+              : "your uploads stay private to your workspace — only you can see them, not even admins"}
           </p>
           <input
             ref={fileRef}
@@ -232,7 +239,12 @@ export default function DocumentsPage() {
         )}
 
         <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-          {loading ? <SkeletonRows /> : (
+          {loading ? (
+            <div>
+              <SkeletonRows />
+              {slow && <WakingNotice className="mx-4 mb-4" />}
+            </div>
+          ) : (
           <table className="w-full text-sm">
             <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500 dark:bg-slate-800/50">
               <tr>
@@ -250,7 +262,9 @@ export default function DocumentsPage() {
               {filtered.length === 0 && (
                 <tr>
                   <td colSpan={8} className="px-4 py-10 text-center text-slate-500">
-                    {docs.length === 0 ? "No documents yet." : "No documents match the filter."}
+                    {docs.length === 0
+                      ? "No documents yet. Drop a file above to get started — scanned PDFs are read with OCR automatically."
+                      : "No documents match the filter."}
                   </td>
                 </tr>
               )}
@@ -356,8 +370,8 @@ export default function DocumentsPage() {
               {detail.owner_id !== null && (
                 <p className="mt-3 text-xs text-slate-500">
                   {user != null && detail.owner_id === user.id
-                    ? "Private to your workspace — only you (and admins) can search this document."
-                    : "Private workspace document — visible only to its owner and admins."}
+                    ? "Private to your workspace — only you can search this document. Admins cannot read it."
+                    : "Private workspace document — visible only to its owner."}
                 </p>
               )}
               {isAdmin && detail.owner_id === null && (

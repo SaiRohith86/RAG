@@ -18,10 +18,14 @@ OCR_TEXT = "The scanned quoril vault combination is PLUM-OCR-42 and this page wa
 
 
 def _scanned_pdf(path, pages=1):
+    # Unique tag per file: two tests upload scanned PDFs into the shared
+    # library, and identical bytes would trip duplicate detection (409)
+    # whenever Pillow's PDF timestamps land in the same second.
+    tag = uuid.uuid4().hex[:8]
     images = []
     for i in range(pages):
         img = Image.new("RGB", (850, 1100), "white")
-        ImageDraw.Draw(img).text((80, 80), f"Scanned page {i + 1} with printed words", fill="black")
+        ImageDraw.Draw(img).text((80, 80), f"Scanned page {i + 1} with printed words {tag}", fill="black")
         images.append(img)
     images[0].save(path, "PDF", resolution=100.0, save_all=True, append_images=images[1:])
     return path

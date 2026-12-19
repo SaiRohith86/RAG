@@ -49,10 +49,12 @@ def test_private_doc_isolated_from_other_users(client, admin_headers):
     assert all(c["document_id"] != doc["id"] for c in result["citations"])
     assert f"PLUM-{tag}" not in result["answer"]
 
-    # Admin sees and can retrieve everything.
-    assert doc["id"] in [d["id"] for d in client.get("/api/documents", headers=admin_headers).json()]
+    # Privacy: admins cannot see or retrieve private workspaces either —
+    # aggregate stats only (see test_privacy.py).
+    assert doc["id"] not in [d["id"] for d in client.get("/api/documents", headers=admin_headers).json()]
     result = _ask(client, admin_headers, f"What is the {tag} quoril vault combination?")
-    assert any(c["document_id"] == doc["id"] for c in result["citations"])
+    assert all(c["document_id"] != doc["id"] for c in result["citations"])
+    assert f"PLUM-{tag}" not in result["answer"]
 
 
 def test_shared_doc_visible_to_all_but_managed_by_admin(client, admin_headers):
@@ -113,7 +115,8 @@ def test_visibility_change_rejected_for_private_doc(client, admin_headers):
     doc = _upload(client, headers, f"vis-{tag}.txt", f"Private {tag} visibility doc. " * 5)
     r = client.patch(f"/api/documents/{doc['id']}/visibility", headers=admin_headers,
                      json={"visibility": "all"})
-    assert r.status_code == 400, r.text
+    # 404, not 400: private docs do not exist as far as admins are concerned.
+    assert r.status_code == 404, r.text
 
 
 def test_public_demo_allows_registration_in_production():
