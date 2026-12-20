@@ -230,7 +230,8 @@ export const api = {
       body: JSON.stringify({ trace_id, rating, reason }),
     }),
 
-  conversations: () => request<Conversation[]>("/api/chat/conversations"),
+  conversations: (limit = 50, offset = 0) =>
+    request<Conversation[]>(`/api/chat/conversations?limit=${limit}&offset=${offset}`),
   conversation: (id: number) =>
     request<Conversation & { messages: ChatMessage[] }>(`/api/chat/conversations/${id}`),
   deleteConversation: (id: number) => request<void>(`/api/chat/conversations/${id}`, { method: "DELETE" }),

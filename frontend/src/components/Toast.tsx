@@ -20,14 +20,14 @@ export function useToasts() {
 
 export function Toasts({ toasts }: { toasts: Toast[] }) {
   return (
-    <div className="pointer-events-none fixed bottom-4 right-4 z-50 space-y-2" aria-live="polite">
+    <div className="pointer-events-none fixed bottom-20 right-4 z-50 space-y-2 sm:bottom-4" aria-live="polite">
       {toasts.map((t) => (
         <div
           key={t.id}
-          className={`max-w-sm rounded-xl px-4 py-2.5 text-sm shadow-lg ${
+          className={`fade-up max-w-sm rounded-2xl px-4 py-3 text-sm font-medium shadow-xl ${
             t.kind === "ok"
-              ? "bg-emerald-600 text-white"
-              : "bg-red-600 text-white"
+              ? "bg-emerald-600 text-white shadow-emerald-600/25"
+              : "bg-red-600 text-white shadow-red-600/25"
           }`}
         >
           {t.text}
@@ -41,7 +41,7 @@ export function SkeletonRows({ rows = 5 }: { rows?: number }) {
   return (
     <div className="space-y-2 p-4" aria-label="Loading">
       {Array.from({ length: rows }).map((_, i) => (
-        <div key={i} className="h-10 animate-pulse rounded-lg bg-slate-100 dark:bg-slate-800" />
+        <div key={i} className="h-10 animate-pulse rounded-xl bg-slate-200/70 dark:bg-white/10" />
       ))}
     </div>
   );

@@ -31,10 +31,10 @@ const METRIC_HELP: Record<string, string> = {
 
 function StatCard({ label, value, hint }: { label: string; value: string | number; hint?: string }) {
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-      <div className="text-xs font-medium uppercase tracking-wide text-slate-500">{label}</div>
-      <div className="mt-1 text-2xl font-semibold tabular-nums">{value}</div>
-      {hint && <div className="text-xs text-slate-500">{hint}</div>}
+    <div className="rounded-2xl border border-lavender-3/80 bg-white p-5 shadow-sm shadow-brand/5 transition hover:-translate-y-0.5 hover:shadow-md hover:shadow-brand/10 dark:border-white/10 dark:bg-[#1d1147]">
+      <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">{label}</div>
+      <div className="mt-1.5 text-[26px] font-bold leading-none tabular-nums">{value}</div>
+      {hint && <div className="mt-1.5 text-xs leading-relaxed text-slate-500">{hint}</div>}
     </div>
   );
 }
@@ -53,18 +53,18 @@ function PipelineView({ pipeline }: { pipeline: NonNullable<TraceDetail["pipelin
       <h3 className="mb-2 font-semibold">Retrieval pipeline</h3>
       <div className="space-y-2">
         {stages.map(([label, st]) => (
-          <div key={label} className="rounded-xl border border-slate-200 p-3 dark:border-slate-800">
+          <div key={label} className="rounded-xl border border-slate-200 p-3 dark:border-white/10">
             <div className="mb-1 flex items-center justify-between text-xs">
               <span className="font-medium">{label}</span>
               <span className="text-slate-500">{st.hits.length} hits · {st.latency_ms.toFixed(1)} ms</span>
             </div>
-            <div className="h-1.5 overflow-hidden rounded bg-slate-100 dark:bg-slate-800">
-              <div className="h-full rounded bg-indigo-500" style={{ width: `${Math.max(2, (st.latency_ms / maxMs) * 100)}%` }} />
+            <div className="h-1.5 overflow-hidden rounded bg-slate-100 dark:bg-white/10">
+              <div className="h-full rounded bg-brand" style={{ width: `${Math.max(2, (st.latency_ms / maxMs) * 100)}%` }} />
             </div>
             {st.hits.length > 0 && (
               <div className="mt-1.5 flex flex-wrap gap-1">
                 {st.hits.slice(0, 8).map((h) => (
-                  <span key={h.chunk_id} className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                  <span key={h.chunk_id} className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-600 dark:bg-white/10 dark:text-slate-300">
                     {h.chunk_id} · {h.score.toFixed(3)}
                   </span>
                 ))}
@@ -146,12 +146,13 @@ export default function AdminPage() {
   const fmt = (v: number | null | undefined, digits = 2) => (v === null || v === undefined ? "–" : v.toFixed(digits));
 
   return (
-    <div className="h-full overflow-y-auto">
-      <div className="mx-auto max-w-6xl space-y-6 p-6">
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-2xl font-semibold">Admin dashboard</h1>
-            <p className="text-sm text-slate-500 dark:text-slate-400">
+    <div className="h-full overflow-y-auto bg-lavender/60 dark:bg-transparent">
+      <div className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6">
+        <div className="fade-up">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="max-w-xl">
+            <h1 className="text-2xl font-bold tracking-tight sm:text-[28px]">Admin dashboard</h1>
+            <p className="mt-1 text-sm leading-relaxed text-slate-500 dark:text-slate-400">
               Your traces, answer quality and user access. Private workspaces are owner-only —
               you see counts and storage, never their documents or questions.
             </p>
@@ -165,11 +166,12 @@ export default function AdminPage() {
             <button
               onClick={load}
               disabled={refreshing}
-              className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:hover:bg-slate-800"
+              className="flex items-center gap-2 rounded-lg border border-lavender-3 bg-white px-4 py-2 text-sm font-medium shadow-sm transition hover:border-brand/50 hover:text-brand disabled:cursor-not-allowed disabled:opacity-60 dark:border-white/15 dark:bg-[#1d1147]"
             >
               <RefreshIcon width={16} height={16} className={refreshing ? "animate-spin" : ""} />
               {refreshing ? "Refreshing…" : "Refresh"}
             </button>
+          </div>
           </div>
         </div>
         {error && <div className="rounded-lg bg-red-50 px-4 py-2.5 text-sm text-red-700 dark:bg-red-950/50 dark:text-red-300">{error}</div>}
@@ -185,13 +187,17 @@ export default function AdminPage() {
           </div>
         )}
 
-        <div className="flex gap-1 border-b border-slate-200 dark:border-slate-800">
+        <div className="flex max-w-full gap-5 overflow-x-auto border-b border-lavender-3 dark:border-white/15" role="tablist" aria-label="Admin sections">
           {(["traces", "users", "gaps", "audit"] as const).map((t) => (
             <button
               key={t}
+              role="tab"
+              aria-selected={tab === t}
               onClick={() => setTab(t)}
-              className={`-mb-px border-b-2 px-4 py-2 text-sm font-medium capitalize ${
-                tab === t ? "border-indigo-600 text-indigo-600 dark:text-indigo-400" : "border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+              className={`-mb-px border-b-2 px-1 pb-2.5 text-sm font-medium capitalize transition ${
+                tab === t
+                  ? "border-brand text-brand dark:border-[#b7a6ff] dark:text-[#c9bcff]"
+                  : "border-transparent text-slate-500 hover:text-brand dark:text-slate-400 dark:hover:text-white"
               }`}
             >
               {t}
@@ -211,7 +217,7 @@ export default function AdminPage() {
                 onChange={(e) => setTraceFilter(e.target.value)}
                 placeholder="Search questions…"
                 aria-label="Search traces"
-                className="w-56 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900"
+                className="w-56 rounded-lg border border-lavender-3 bg-white px-3 py-2 text-sm outline-none transition focus:border-brand focus:ring-4 focus:ring-brand/15 dark:border-white/15 dark:bg-[#1d1147]"
               />
               <label className="flex items-center gap-1.5 text-sm text-slate-600 dark:text-slate-300">
                 <input type="checkbox" checked={onlyLowFaith} onChange={(e) => setOnlyLowFaith(e.target.checked)} />
@@ -222,9 +228,9 @@ export default function AdminPage() {
                 Slow (&gt; 5s)
               </label>
             </div>
-          <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+          <div className="overflow-x-auto rounded-2xl border border-lavender-3/80 bg-white shadow-sm shadow-brand/5 dark:border-white/10 dark:bg-[#1d1147]">
             <table className="w-full text-sm">
-              <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500 dark:bg-slate-800/50">
+              <thead className="bg-lavender text-left text-xs uppercase tracking-wide text-slate-600 dark:bg-brand/25 dark:text-slate-300">
                 <tr>
                   <th className="px-4 py-3 font-medium">Question</th>
                   <th className="px-3 py-3 font-medium" title={METRIC_HELP["Faith."]}>Faith.</th>
@@ -237,7 +243,7 @@ export default function AdminPage() {
                   <th className="px-3 py-3 font-medium">When</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              <tbody className="divide-y divide-slate-100 dark:divide-white/10">
                 {initialLoading ? (
                   <tr><td colSpan={9}><SkeletonRows /></td></tr>
                 ) : traces.length === 0 && (
@@ -253,7 +259,7 @@ export default function AdminPage() {
                   .filter((t) => !onlyLowFaith || (t.faithfulness_score !== null && t.faithfulness_score < 0.5))
                   .filter((t) => !onlySlow || (t.latency_ms !== null && t.latency_ms > 5000))
                   .map((t) => (
-                  <tr key={t.id} onClick={() => openTrace(t.id)} className="cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                  <tr key={t.id} onClick={() => openTrace(t.id)} className="cursor-pointer hover:bg-slate-50 dark:hover:bg-white/5">
                     <td className="max-w-xs truncate px-4 py-3 font-medium">{t.query}</td>
                     <td className="px-3 py-3"><Score value={t.faithfulness_score} /></td>
                     <td className="px-3 py-3"><Score value={t.answer_relevancy_score} /></td>
@@ -275,9 +281,9 @@ export default function AdminPage() {
           </div>
           </div>
         ) : (
-          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+          <div className="overflow-x-auto rounded-2xl border border-lavender-3/80 bg-white shadow-sm shadow-brand/5 dark:border-white/10 dark:bg-[#1d1147]">
             <table className="w-full text-sm">
-              <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500 dark:bg-slate-800/50">
+              <thead className="bg-lavender text-left text-xs uppercase tracking-wide text-slate-600 dark:bg-brand/25 dark:text-slate-300">
                 <tr>
                   <th className="px-4 py-3 font-medium">User</th>
                   <th className="px-4 py-3 font-medium">Role</th>
@@ -286,7 +292,7 @@ export default function AdminPage() {
                   <th className="px-4 py-3" />
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              <tbody className="divide-y divide-slate-100 dark:divide-white/10">
                 {users.map((u) => (
                   <tr key={u.id}>
                     <td className="px-4 py-3">
@@ -299,10 +305,10 @@ export default function AdminPage() {
                     <td className="space-x-2 whitespace-nowrap px-4 py-3 text-right">
                       {u.id !== me?.id && (
                         <>
-                          <button onClick={() => toggleUser(u, { role: u.role === "admin" ? "user" : "admin" })} disabled={pendingUser !== null} className="rounded-md border border-slate-200 px-2.5 py-1 text-xs hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:hover:bg-slate-800">
+                          <button onClick={() => toggleUser(u, { role: u.role === "admin" ? "user" : "admin" })} disabled={pendingUser !== null} className="rounded-md border border-slate-200 px-2.5 py-1 text-xs hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-white/15 dark:hover:bg-white/10">
                             Make {u.role === "admin" ? "user" : "admin"}
                           </button>
-                          <button onClick={() => toggleUser(u, { is_active: !u.is_active })} disabled={pendingUser !== null} className="rounded-md border border-slate-200 px-2.5 py-1 text-xs hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:hover:bg-slate-800">
+                          <button onClick={() => toggleUser(u, { is_active: !u.is_active })} disabled={pendingUser !== null} className="rounded-md border border-slate-200 px-2.5 py-1 text-xs hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-white/15 dark:hover:bg-white/10">
                             {u.is_active ? "Disable" : "Enable"}
                           </button>
                         </>
@@ -319,18 +325,18 @@ export default function AdminPage() {
       <Toasts toasts={toasts} />
       {detail && (
         <div className="fixed inset-0 z-40 flex justify-end bg-slate-900/40" onClick={() => setDetail(null)}>
-          <div className="flex h-full w-full max-w-2xl flex-col bg-white shadow-2xl dark:bg-slate-900" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-start justify-between gap-4 border-b border-slate-200 p-5 dark:border-slate-800">
+          <div className="panel-in flex h-full w-full max-w-2xl flex-col bg-white shadow-2xl sm:rounded-l-3xl dark:bg-[#1d1147]" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-start justify-between gap-4 border-b border-lavender-2 bg-lavender p-5 dark:border-white/10 dark:bg-brand/20">
               <div className="min-w-0">
                 <div className="text-xs font-medium uppercase tracking-wide text-slate-500">Trace</div>
                 <div className="font-semibold">{detail.query}</div>
                 {detail.rewritten_query && <div className="mt-1 text-xs text-slate-500">Rewritten: {detail.rewritten_query}</div>}
               </div>
-              <button onClick={() => setDetail(null)} className="rounded-lg p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="Close">
+              <button onClick={() => setDetail(null)} className="rounded-lg p-1.5 hover:bg-slate-100 dark:hover:bg-white/10" aria-label="Close">
                 <CloseIcon />
               </button>
             </div>
-            <div className="flex-1 space-y-5 overflow-y-auto p-5 text-sm">
+            <div className="nice-scroll flex-1 space-y-5 overflow-y-auto p-5 text-sm">
               <div className="grid grid-cols-4 gap-2 text-center">
                 {[
                   ["Faithfulness", detail.faithfulness_score],
@@ -338,13 +344,13 @@ export default function AdminPage() {
                   ["Precision", detail.context_precision_score],
                   ["Recall", detail.context_recall_score],
                 ].map(([label, v]) => (
-                  <div key={label as string} className="rounded-xl bg-slate-50 p-3 dark:bg-slate-800/60">
+                  <div key={label as string} className="rounded-xl bg-slate-50 p-3 dark:bg-white/5">
                     <div className="text-[11px] uppercase tracking-wide text-slate-500">{label}</div>
                     <div className="text-lg"><Score value={v as number | null} /></div>
                   </div>
                 ))}
               </div>
-              {detail.evaluation_reasoning && <p className="rounded-lg bg-slate-50 p-3 text-slate-600 dark:bg-slate-800/60 dark:text-slate-300">{detail.evaluation_reasoning}</p>}
+              {detail.evaluation_reasoning && <p className="rounded-lg bg-slate-50 p-3 text-slate-600 dark:bg-white/5 dark:text-slate-300">{detail.evaluation_reasoning}</p>}
               <div>
                 <h3 className="mb-2 font-semibold">Answer</h3>
                 <p className="whitespace-pre-wrap leading-relaxed text-slate-700 dark:text-slate-300">{detail.generated_answer}</p>
@@ -363,7 +369,7 @@ export default function AdminPage() {
                 <h3 className="mb-2 font-semibold">Retrieved chunks ({detail.chunks.length})</h3>
                 <div className="space-y-2">
                   {detail.chunks.map((c) => (
-                    <div key={c.chunk_id} className={`rounded-xl border p-3 ${c.is_reranked ? "border-indigo-200 bg-indigo-50/50 dark:border-indigo-500/30 dark:bg-indigo-500/5" : "border-slate-200 dark:border-slate-800"}`}>
+                    <div key={c.chunk_id} className={`rounded-xl border p-3 ${c.is_reranked ? "border-lavender-3 bg-lavender/50 dark:border-brand/30 dark:bg-brand/10" : "border-slate-200 dark:border-white/10"}`}>
                       <div className="mb-1 flex items-center justify-between text-xs text-slate-500">
                         <span className="truncate font-medium text-slate-700 dark:text-slate-300">{c.document_name} · p.{c.page_number}</span>
                         <span className="shrink-0">{c.is_reranked ? "used in answer · " : ""}score {c.rank_score.toFixed(3)}</span>
@@ -383,9 +389,9 @@ export default function AdminPage() {
 
 function GapsTable({ gaps, onOpen }: { gaps: KnowledgeGap[]; onOpen: (id: string) => void }) {
   return (
-    <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+    <div className="overflow-x-auto rounded-2xl border border-lavender-3/80 bg-white shadow-sm shadow-brand/5 dark:border-white/10 dark:bg-[#1d1147]">
       <table className="w-full text-sm">
-        <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500 dark:bg-slate-800/50">
+        <thead className="bg-lavender text-left text-xs uppercase tracking-wide text-slate-600 dark:bg-brand/25 dark:text-slate-300">
           <tr>
             <th className="px-4 py-3 font-medium">Unanswered question</th>
             <th className="px-3 py-3 font-medium">Times asked</th>
@@ -393,12 +399,12 @@ function GapsTable({ gaps, onOpen }: { gaps: KnowledgeGap[]; onOpen: (id: string
             <th className="px-3 py-3 font-medium">Last asked</th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+        <tbody className="divide-y divide-slate-100 dark:divide-white/10">
           {gaps.length === 0 && (
             <tr><td colSpan={4} className="px-4 py-10 text-center text-slate-500">No knowledge gaps detected. 🎉</td></tr>
           )}
           {gaps.map((g) => (
-            <tr key={g.example_trace_id} onClick={() => onOpen(g.example_trace_id)} className="cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/40">
+            <tr key={g.example_trace_id} onClick={() => onOpen(g.example_trace_id)} className="cursor-pointer hover:bg-slate-50 dark:hover:bg-white/5">
               <td className="max-w-md truncate px-4 py-3 font-medium">{g.question}</td>
               <td className="px-3 py-3 tabular-nums">{g.count}</td>
               <td className="px-3 py-3 text-slate-500">{Object.entries(g.reasons).map(([r, n]) => `${r.replaceAll("_", " ")} ×${n}`).join(", ")}</td>
@@ -413,9 +419,9 @@ function GapsTable({ gaps, onOpen }: { gaps: KnowledgeGap[]; onOpen: (id: string
 
 function AuditTable({ rows }: { rows: AuditEntry[] }) {
   return (
-    <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+    <div className="overflow-x-auto rounded-2xl border border-lavender-3/80 bg-white shadow-sm shadow-brand/5 dark:border-white/10 dark:bg-[#1d1147]">
       <table className="w-full text-sm">
-        <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500 dark:bg-slate-800/50">
+        <thead className="bg-lavender text-left text-xs uppercase tracking-wide text-slate-600 dark:bg-brand/25 dark:text-slate-300">
           <tr>
             <th className="px-4 py-3 font-medium">When</th>
             <th className="px-3 py-3 font-medium">User</th>
@@ -424,7 +430,7 @@ function AuditTable({ rows }: { rows: AuditEntry[] }) {
             <th className="px-3 py-3 font-medium">Details</th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+        <tbody className="divide-y divide-slate-100 dark:divide-white/10">
           {rows.length === 0 && (
             <tr><td colSpan={5} className="px-4 py-10 text-center text-slate-500">No audit entries yet.</td></tr>
           )}

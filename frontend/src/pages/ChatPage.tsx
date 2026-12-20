@@ -3,7 +3,7 @@ import ReactMarkdown from "react-markdown";
 import { api, streamChat, type ChatMessage, type Citation, type Conversation, type DocumentItem } from "../api";
 import { Toasts, useToasts } from "../components/Toast";
 import { useAuth } from "../auth";
-import { ChatIcon, CloseIcon, PlusIcon, SendIcon, StopIcon, TrashIcon } from "../components/Icons";
+import { ChatIcon, DocIcon, CloseIcon, HistoryIcon, PlusIcon, SearchIcon, SendIcon, ShieldIcon, StopIcon, TrashIcon } from "../components/Icons";
 import { SkeletonRows } from "../components/Toast";
 import { useSlowFlag, WakingNotice } from "../components/SlowNotice";
 
@@ -47,12 +47,12 @@ function Answer({ msg, onCite }: { msg: ChatMessage; onCite: (c: Citation) => vo
                     onClick={() => c && onCite(c)}
                     disabled={!c}
                     aria-label={c ? `Source ${m[1]}: ${c.document_name}, page ${c.page_number}` : `Source ${m[1]}`}
-                    className="mx-0.5 inline-flex h-5 min-w-5 items-center justify-center rounded-md bg-indigo-100 px-1 align-text-top text-[11px] font-semibold text-indigo-700 hover:bg-indigo-200 dark:bg-indigo-500/20 dark:text-indigo-300 dark:hover:bg-indigo-500/40"
+                    className="mx-0.5 inline-flex h-5 min-w-5 items-center justify-center rounded-md bg-lavender-2 px-1 align-text-top text-[11px] font-semibold text-brand hover:bg-lavender-3 dark:bg-brand/30 dark:text-[#c9bcff] dark:hover:bg-brand/40"
                   >
                     {m[1]}
                   </button>
                   {c && (
-                    <span className="pointer-events-none absolute bottom-full left-1/2 z-20 mb-1 hidden w-64 -translate-x-1/2 rounded-xl border border-slate-200 bg-white p-3 text-left text-xs font-normal text-slate-600 shadow-xl group-hover:block dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
+                    <span className="pointer-events-none absolute bottom-full left-1/2 z-20 mb-1 hidden w-64 -translate-x-1/2 rounded-xl border border-slate-200 bg-white p-3 text-left text-xs font-normal text-slate-600 shadow-xl group-hover:block dark:border-white/15 dark:bg-[#1d1147] dark:text-slate-300">
                       <span className="mb-1 block font-semibold text-slate-800 dark:text-slate-100">
                         {c.document_name} · p.{c.page_number}
                       </span>
@@ -63,7 +63,7 @@ function Answer({ msg, onCite }: { msg: ChatMessage; onCite: (c: Citation) => vo
               );
             }
             return (
-              <a href={href} target="_blank" rel="noreferrer" className="text-indigo-600 underline dark:text-indigo-400">
+              <a href={href} target="_blank" rel="noreferrer" className="text-brand underline dark:text-[#b7a6ff]">
                 {children}
               </a>
             );
@@ -94,8 +94,8 @@ function FeedbackButtons({ msg, onShowSources }: { msg: ChatMessage; onShowSourc
   };
   const btn = (active: boolean) =>
     `rounded-md border px-2 py-1 text-xs transition ${active
-      ? "border-indigo-500 bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300"
-      : "border-slate-200 text-slate-500 hover:border-indigo-300 dark:border-slate-700"}`;
+      ? "border-brand bg-lavender text-brand dark:bg-brand/25 dark:text-[#c9bcff]"
+      : "border-slate-200 text-slate-500 hover:border-[#c9bcff] dark:border-white/15"}`;
   return (
     <div className="mt-3">
       <div className="flex items-center gap-2">
@@ -115,7 +115,7 @@ function FeedbackButtons({ msg, onShowSources }: { msg: ChatMessage; onShowSourc
             onChange={(e) => setReason(e.target.value)}
             placeholder="What was wrong? (optional)"
             maxLength={1000}
-            className="flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900"
+            className="flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm outline-none focus:border-brand dark:border-white/15 dark:bg-[#1d1147]"
           />
           <button className={btn(false)} onClick={() => submit("down", reason || undefined)}>Send</button>
         </div>
@@ -136,21 +136,47 @@ export default function ChatPage() {
   const [stage, setStage] = useState<"searching" | "reranking" | "writing" | null>(null);
   const [docs, setDocs] = useState<DocumentItem[]>([]);
   const [convLoading, setConvLoading] = useState(true);
+  const [hasMoreConvs, setHasMoreConvs] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [convSearch, setConvSearch] = useState("");
   const convSlow = useSlowFlag(convLoading);
   const { toasts, toast } = useToasts();
   const { user } = useAuth();
   const abortRef = useRef<AbortController | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
 
+  // History is paginated (newest page first, older on demand) so opening
+  // chat stays fast however long the history grows.
+  const CONV_PAGE = 30;
   const loadConversations = useCallback(
     () =>
       api
-        .conversations()
-        .then(setConversations)
+        .conversations(CONV_PAGE, 0)
+        .then((rows) => {
+          setConversations(rows);
+          setHasMoreConvs(rows.length === CONV_PAGE);
+        })
         .catch((e) => setError(`Could not load conversations: ${(e as Error).message}`))
         .finally(() => setConvLoading(false)),
     [],
   );
+  const loadMoreConversations = async () => {
+    if (loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const rows = await api.conversations(CONV_PAGE, conversations.length);
+      setConversations((prev) => {
+        const seen = new Set(prev.map((c) => c.id));
+        return [...prev, ...rows.filter((c) => !seen.has(c.id))];
+      });
+      setHasMoreConvs(rows.length === CONV_PAGE);
+    } catch (e) {
+      setError(`Could not load older conversations: ${(e as Error).message}`);
+    } finally {
+      setLoadingMore(false);
+    }
+  };
   useEffect(() => {
     loadConversations();
     api.documents().then(setDocs).catch(() => {});
@@ -161,6 +187,7 @@ export default function ChatPage() {
 
   const openConversation = async (id: number) => {
     if (busy) return;
+    setDrawerOpen(false);
     setSource(null);
     setError("");
     try {
@@ -174,6 +201,7 @@ export default function ChatPage() {
 
   const newChat = () => {
     if (busy) return;
+    setDrawerOpen(false);
     setActiveId(null);
     setMessages([]);
     setSource(null);
@@ -183,8 +211,8 @@ export default function ChatPage() {
     try {
       await api.deleteConversation(id);
       toast("ok", "Conversation deleted");
+      setConversations((prev) => prev.filter((c) => c.id !== id));
       if (id === activeId) newChat();
-      loadConversations();
     } catch (e) {
       setError(`Could not delete conversation: ${(e as Error).message}`);
     }
@@ -236,7 +264,26 @@ export default function ChatPage() {
     setStage(null);
     updateLast((last) => ({ ...last, streaming: false }));
     setBusy(false);
-    if (convId) loadConversations();
+    if (convId) {
+      // Update the sidebar locally from what we already know (the stream
+      // meta gave us the id) instead of refetching the history list
+      // after every message.
+      const cid: number = convId;
+      const now = new Date().toISOString();
+      const title = question.replace(/\n/g, " ").trim();
+      setConversations((prev) => {
+        const existing = prev.find((c) => c.id === cid);
+        const entry: Conversation = existing
+          ? { ...existing, updated_at: now }
+          : {
+              id: cid,
+              title: title.length > 60 ? `${title.slice(0, 60)}…` : title,
+              created_at: now,
+              updated_at: now,
+            };
+        return [entry, ...prev.filter((c) => c.id !== cid)];
+      });
+    }
   };
 
   const stop = () => abortRef.current?.abort();
@@ -248,59 +295,170 @@ export default function ChatPage() {
     }
   };
 
+  // Sidebar grouping: Today / Yesterday / Previous 7 days / Older.
+  const visibleConvs = conversations.filter((c) =>
+    c.title.toLowerCase().includes(convSearch.trim().toLowerCase()),
+  );
+  const convGroups: { label: string; items: Conversation[] }[] = (() => {
+    const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    const today = startOfDay(new Date());
+    const day = 86_400_000;
+    const buckets: Record<string, Conversation[]> = {
+      Today: [], Yesterday: [], "Previous 7 days": [], Older: [],
+    };
+    for (const c of visibleConvs) {
+      const t = new Date(c.updated_at).getTime();
+      if (t >= today) buckets.Today.push(c);
+      else if (t >= today - day) buckets.Yesterday.push(c);
+      else if (t >= today - 7 * day) buckets["Previous 7 days"].push(c);
+      else buckets.Older.push(c);
+    }
+    return Object.entries(buckets)
+      .filter(([, items]) => items.length > 0)
+      .map(([label, items]) => ({ label, items }));
+  })();
+
+  const sidebar = (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="space-y-3 p-4 pb-3">
+        <button
+          onClick={newChat}
+          className="flex w-full items-center justify-center gap-2 rounded-lg border border-lavender-3 bg-white py-2.5 text-sm font-medium text-slate-800 shadow-sm transition hover:border-brand/50 hover:text-brand dark:border-white/15 dark:bg-white/10 dark:text-white"
+        >
+          <PlusIcon width={16} height={16} /> New chat
+        </button>
+        <label className="flex items-center gap-2 rounded-lg border border-lavender-3/80 bg-white/70 px-3 py-2 transition focus-within:border-brand/60 dark:border-white/15 dark:bg-white/10">
+          <SearchIcon width={15} height={15} className="shrink-0 text-slate-400" />
+          <input
+            value={convSearch}
+            onChange={(e) => setConvSearch(e.target.value)}
+            placeholder="Search history…"
+            aria-label="Search conversation history"
+            className="w-full bg-transparent text-sm outline-none placeholder:text-slate-400 dark:text-white"
+          />
+        </label>
+      </div>
+      <div className="nice-scroll flex-1 space-y-4 overflow-y-auto px-3 pb-3">
+        {convLoading ? (
+          <div>
+            <SkeletonRows rows={4} />
+            {convSlow && <WakingNotice className="mx-1 text-xs" />}
+          </div>
+        ) : conversations.length === 0 ? (
+          <p className="px-2 py-4 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+            No conversations yet. Ask your first question below — your history stays private to
+            your account.
+          </p>
+        ) : visibleConvs.length === 0 ? (
+          <p className="px-2 py-4 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+            No conversations match “{convSearch}”.
+          </p>
+        ) : null}
+        {convGroups.map((group) => (
+          <div key={group.label}>
+            <div className="px-2 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              {group.label}
+            </div>
+            <div className="space-y-0.5">
+              {group.items.map((c) => (
+                <div
+                  key={c.id}
+                  className={`group flex cursor-pointer items-center gap-2 rounded-xl px-2.5 py-2 text-sm transition ${
+                    c.id === activeId
+                      ? "bg-lavender-2 font-medium text-brand dark:bg-brand/40 dark:text-white"
+                      : "text-slate-600 hover:bg-white/70 hover:text-brand dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
+                  }`}
+                  onClick={() => openConversation(c.id)}
+                >
+                  <ChatIcon width={15} height={15} className="shrink-0 opacity-70" />
+                  <span className="flex-1 truncate">{c.title}</span>
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      removeConversation(c.id);
+                    }}
+                    className="shrink-0 rounded-md p-0.5 opacity-0 transition hover:text-red-300 focus:opacity-100 group-hover:opacity-100 max-md:opacity-60"
+                    title="Delete conversation"
+                    aria-label={`Delete conversation: ${c.title}`}
+                  >
+                    <TrashIcon width={14} height={14} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
+        {hasMoreConvs && !convSearch && (
+          <button
+            onClick={loadMoreConversations}
+            disabled={loadingMore}
+            className="w-full rounded-lg border border-lavender-3 bg-white/70 py-2 text-xs font-medium text-slate-600 transition hover:text-brand disabled:opacity-50 dark:border-white/15 dark:bg-white/10 dark:text-slate-200"
+          >
+            {loadingMore ? "Loading older chats…" : "Load older chats"}
+          </button>
+        )}
+      </div>
+      <p className="flex items-start gap-1.5 border-t border-lavender-3/70 px-4 py-3 text-[11px] leading-relaxed text-slate-500 dark:border-white/10 dark:text-slate-400">
+        <ShieldIcon width={13} height={13} className="mt-0.5 shrink-0 text-brand dark:text-[#c9bcff]" />
+        Your history is private to your account — not even admins can read it.
+      </p>
+    </div>
+  );
+
   return (
     <div className="flex h-full min-h-0">
-      {/* Conversations */}
-      <aside className="hidden w-64 shrink-0 flex-col border-r border-slate-200 bg-white md:flex dark:border-slate-800 dark:bg-slate-900/40">
-        <div className="p-3">
-          <button
-            onClick={newChat}
-            className="flex w-full items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white py-2 text-sm font-medium hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800"
-          >
-            <PlusIcon /> New chat
-          </button>
-        </div>
-        <div className="flex-1 space-y-0.5 overflow-y-auto px-2 pb-3">
-          {convLoading ? (
-            <div>
-              <SkeletonRows rows={4} />
-              {convSlow && <WakingNotice className="mx-1 text-xs" />}
-            </div>
-          ) : (
-            conversations.length === 0 && (
-              <p className="px-2 py-4 text-xs leading-relaxed text-slate-500">
-                No conversations yet. Ask your first question below — your history stays private to
-                your account.
-              </p>
-            )
-          )}
-          {conversations.map((c) => (
-            <div
-              key={c.id}
-              className={`group flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-sm ${
-                c.id === activeId ? "bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300" : "hover:bg-slate-100 dark:hover:bg-slate-800"
-              }`}
-              onClick={() => openConversation(c.id)}
-            >
-              <ChatIcon width={15} height={15} className="shrink-0 opacity-60" />
-              <span className="flex-1 truncate">{c.title}</span>
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  removeConversation(c.id);
-                }}
-                className="opacity-0 transition hover:text-red-600 group-hover:opacity-100"
-                title="Delete conversation"
-              >
-                <TrashIcon width={14} height={14} />
-              </button>
-            </div>
-          ))}
-        </div>
+      {/* Conversations (desktop sidebar) */}
+      <aside className="hidden w-72 shrink-0 flex-col border-r border-lavender-3/70 bg-lavender md:flex dark:border-white/10 dark:bg-[#1d1147] dark:text-white">
+        {sidebar}
       </aside>
 
+      {/* Conversations (mobile drawer — history was unreachable on phones) */}
+      {drawerOpen && (
+        <div className="fixed inset-0 z-40 md:hidden" role="dialog" aria-modal="true" aria-label="Conversation history">
+          <button
+            className="absolute inset-0 bg-slate-950/60 backdrop-blur-sm"
+            onClick={() => setDrawerOpen(false)}
+            aria-label="Close history"
+          />
+          <aside className="drawer-in absolute inset-y-0 left-0 flex w-80 max-w-[85vw] flex-col bg-lavender shadow-2xl dark:bg-[#1d1147] dark:text-white">
+            <div className="flex items-center justify-between px-4 pt-4">
+              <span className="flex items-center gap-2 text-sm font-semibold">
+                <HistoryIcon width={16} height={16} className="text-brand dark:text-[#c9bcff]" /> History
+              </span>
+              <button
+                onClick={() => setDrawerOpen(false)}
+                className="rounded-full p-1.5 text-slate-500 hover:bg-white hover:text-brand dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
+                aria-label="Close history"
+              >
+                <CloseIcon width={16} height={16} />
+              </button>
+            </div>
+            {sidebar}
+          </aside>
+        </div>
+      )}
+
       {/* Messages */}
-      <section className="flex min-w-0 flex-1 flex-col">
+      <section className="flex min-w-0 flex-1 flex-col bg-white dark:bg-[#170d3d]">
+        <div className="flex items-center gap-2 border-b border-slate-200/80 bg-white/70 px-3 py-2 backdrop-blur md:hidden dark:border-white/10 dark:bg-[#1d1147]/90">
+          <button
+            onClick={() => setDrawerOpen(true)}
+            className="flex items-center gap-2 rounded-full border border-lavender-3 bg-lavender px-3.5 py-1.5 text-sm font-medium text-brand shadow-sm dark:border-white/15 dark:bg-white/10 dark:text-white"
+          >
+            <HistoryIcon width={15} height={15} /> History
+          </button>
+          <button
+            onClick={newChat}
+            className="flex items-center gap-1.5 rounded-full bg-brand px-3.5 py-1.5 text-sm font-medium text-white shadow"
+          >
+            <PlusIcon width={14} height={14} /> New chat
+          </button>
+          {conversations.length > 0 && (
+            <span className="ml-auto text-xs text-slate-400">
+              {conversations.length}{hasMoreConvs ? "+" : ""} chats
+            </span>
+          )}
+        </div>
         {error && (
           <div className="mx-4 mt-3 flex items-center justify-between rounded-lg bg-red-50 px-4 py-2.5 text-sm text-red-700 dark:bg-red-950/50 dark:text-red-300">
             <span>{error}</span>
@@ -311,14 +469,16 @@ export default function ChatPage() {
         )}
         <div className="flex-1 overflow-y-auto">
           {messages.length === 0 ? (
-            <div className="mx-auto flex h-full max-w-2xl flex-col items-center justify-center px-6 text-center">
-              <div className="grid h-12 w-12 place-items-center rounded-2xl bg-indigo-600 text-white shadow-lg shadow-indigo-600/20">
-                <ChatIcon width={22} height={22} />
+            <div className="fade-up mx-auto flex h-full max-w-2xl flex-col items-center justify-center px-6 py-8 text-center">
+              <div className="relative">
+                <div className="relative grid h-16 w-16 place-items-center rounded-2xl bg-brand text-white">
+                  <DocIcon width={28} height={28} />
+                </div>
               </div>
-              <h2 className="mt-4 text-xl font-semibold">
+              <h2 className="mt-6 text-[26px] font-bold leading-tight tracking-tight sm:text-3xl">
                 {user?.full_name ? `Hi ${user.full_name.split(" ")[0]}, ask anything about your documents` : "Ask anything about your documents"}
               </h2>
-              <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Answers are grounded in the indexed documents and cite their sources.</p>
+              <p className="mt-2 max-w-md text-[15px] text-slate-500 dark:text-slate-400">Answers are grounded in the indexed documents and cite their sources — tap a citation to check it.</p>
               {!docs.some((d) => d.status === "indexed") && (
                 <p className="mt-2 max-w-md text-sm text-slate-500 dark:text-slate-400">
                   No indexed documents yet — upload a PDF, TXT, Markdown or DOCX file in Documents
@@ -326,12 +486,13 @@ export default function ChatPage() {
                 </p>
               )}
               {docs.some((d) => d.status === "indexed") && (
-                <p className="mt-2 text-xs font-medium text-slate-400">
+                <p className="mt-4 inline-flex items-center gap-2 rounded-full bg-lavender-2/80 px-3.5 py-1.5 text-xs font-semibold text-brand ring-1 ring-lavender-3 dark:bg-brand/25 dark:text-[#c9bcff] dark:ring-brand/25">
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
                   Searching {docs.filter((d) => d.status === "indexed").length} documents ·{" "}
                   {docs.filter((d) => d.status === "indexed").reduce((sum, d) => sum + d.chunk_count, 0)} chunks
                 </p>
               )}
-              <div className="mt-6 grid w-full gap-2 sm:grid-cols-2">
+              <div className="mt-7 grid w-full gap-2.5 sm:grid-cols-2">
                 {(docs.filter((d) => d.status === "indexed").length
                   ? docs.filter((d) => d.status === "indexed").slice(0, 4).map(
                       (d) => `Summarise the key points of ${d.filename.replace(/\.[^.]+$/, "")}`)
@@ -340,24 +501,27 @@ export default function ChatPage() {
                   <button
                     key={s}
                     onClick={() => send(s)}
-                    className="rounded-xl border border-slate-200 bg-white p-3 text-left text-sm text-slate-600 transition hover:border-indigo-300 hover:shadow-sm dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-indigo-500/50"
+                    className="group rounded-2xl border border-slate-200 bg-white/90 p-4 text-left text-sm font-medium text-slate-700 shadow-sm transition hover:-translate-y-0.5 hover:border-[#c9bcff] hover:shadow-lg hover:shadow-brand/20 dark:border-white/10 dark:bg-[#1d1147] dark:text-slate-200 dark:hover:border-[#7a63ff]"
                   >
-                    {s}
+                    <ChatIcon width={15} height={15} className="mb-2 text-brand" />
+                    <span className="block">{s}</span>
                   </button>
                 ))}
               </div>
             </div>
           ) : (
-            <div className="mx-auto max-w-3xl space-y-6 px-4 py-6">
+            <div className="mx-auto max-w-3xl space-y-5 px-3 py-6 sm:px-4">
               {messages.map((m, i) =>
                 m.role === "user" ? (
                   <div key={i} className="flex justify-end">
-                    <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-indigo-600 px-4 py-2.5 text-[15px] text-white shadow-sm">{m.content}</div>
+                    <div className="fade-up max-w-[88%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-brand px-4 py-3 text-[15px] leading-relaxed text-white sm:max-w-[80%]">{m.content}</div>
                   </div>
                 ) : (
-                  <div key={i} className="flex gap-3">
-                    <div className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-slate-900 text-[11px] font-bold text-white dark:bg-slate-700">AI</div>
-                    <div className="min-w-0 flex-1">
+                  <div key={i} className="fade-up flex gap-2.5 sm:gap-3">
+                    <div className="mt-1 grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-slate-900 text-[11px] font-bold text-white dark:bg-white dark:text-slate-900">
+                      AI
+                    </div>
+                    <div className="min-w-0 flex-1 rounded-3xl rounded-tl-md border border-slate-200/90 bg-white px-4 py-3 shadow-sm dark:border-white/10 dark:bg-[#1d1147]">
                       {m.content && ABSTENTION.test(m.content) && m.citations.length === 0 ? (
                         <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[15px] text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
                           <div className="font-semibold">Not found in your documents</div>
@@ -392,9 +556,9 @@ export default function ChatPage() {
                             <button
                               key={c.chunk_id}
                               onClick={() => setSource(c)}
-                              className="flex max-w-xs items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs text-slate-600 hover:border-indigo-300 hover:text-indigo-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-indigo-500/60"
+                              className="flex max-w-xs items-center gap-1.5 rounded-lg border border-lavender-3 bg-lavender px-2.5 py-1 text-xs text-slate-600 hover:border-brand/60 hover:text-brand dark:border-white/15 dark:bg-brand/25 dark:text-slate-200"
                             >
-                              <span className="font-semibold text-indigo-600 dark:text-indigo-400">{c.index}</span>
+                              <span className="font-semibold text-brand dark:text-[#b7a6ff]">{c.index}</span>
                               <span className="truncate">{c.document_name}</span>
                               <span className="shrink-0 text-slate-400">p.{c.page_number}</span>
                             </button>
@@ -411,8 +575,8 @@ export default function ChatPage() {
           )}
         </div>
 
-        <div className="border-t border-slate-200 bg-white/80 p-4 backdrop-blur dark:border-slate-800 dark:bg-slate-950/80">
-          <div className="mx-auto flex max-w-3xl items-end gap-2 rounded-2xl border border-slate-300 bg-white p-2 shadow-sm focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-900">
+        <div className="p-3 pb-4 sm:p-4">
+          <div className="mx-auto flex max-w-3xl items-end gap-2 rounded-[1.75rem] border border-slate-200 bg-white p-2 shadow-xl shadow-slate-900/5 ring-1 ring-slate-900/5 transition focus-within:border-brand focus-within:shadow-brand/20 focus-within:ring-4 focus-within:ring-brand/15 dark:border-white/15 dark:bg-[#1d1147] dark:ring-white/5">
             <textarea
               value={input}
               onChange={(e) => setInput(e.target.value)}
@@ -420,17 +584,17 @@ export default function ChatPage() {
               rows={1}
               maxLength={4000}
               placeholder="Ask a question about your documents…"
-              className="max-h-40 min-h-[40px] flex-1 resize-none bg-transparent px-2 py-2 text-[15px] outline-none"
+              className="max-h-40 min-h-[44px] flex-1 resize-none bg-transparent px-3 py-2.5 text-[15px] outline-none placeholder:text-slate-400"
             />
             {busy ? (
-              <button onClick={stop} className="rounded-xl bg-slate-200 p-2.5 text-slate-700 hover:bg-slate-300 dark:bg-slate-700 dark:text-slate-100" title="Stop">
+              <button onClick={stop} className="rounded-full bg-slate-200 p-3 text-slate-700 transition hover:bg-slate-300 dark:bg-slate-700 dark:text-slate-100" title="Stop">
                 <StopIcon />
               </button>
             ) : (
               <button
                 onClick={() => send()}
                 disabled={!input.trim()}
-                className="rounded-xl bg-indigo-600 p-2.5 text-white transition hover:bg-indigo-500 disabled:opacity-40"
+                className="rounded-xl bg-brand p-3 text-white transition hover:bg-brand-dark disabled:opacity-40"
                 title="Send"
               >
                 <SendIcon />
@@ -443,23 +607,23 @@ export default function ChatPage() {
 
       {/* Source panel */}
       {source && (
-        <aside className="fixed inset-y-0 right-0 z-30 flex w-full max-w-md flex-col border-l border-slate-200 bg-white shadow-xl lg:static lg:shadow-none dark:border-slate-800 dark:bg-slate-900">
-          <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3 dark:border-slate-800">
+        <aside className="panel-in fixed inset-y-0 right-0 z-30 flex w-full max-w-md flex-col border-l border-lavender-3/70 bg-lavender shadow-2xl lg:static lg:shadow-none dark:border-white/10 dark:bg-[#1d1147]">
+          <div className="flex items-start justify-between px-5 pb-2 pt-5">
             <div className="min-w-0">
-              <div className="text-xs font-medium uppercase tracking-wide text-slate-500">Source [{source.index}]</div>
-              <div className="truncate font-medium">{source.document_name}</div>
+              <div className="text-xs font-bold uppercase tracking-wide text-brand dark:text-[#c9bcff]">Source [{source.index}]</div>
+              <div className="truncate text-lg font-semibold">{source.document_name}</div>
             </div>
-            <button onClick={() => setSource(null)} className="rounded-lg p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="Close source">
+            <button onClick={() => setSource(null)} className="rounded-lg p-1.5 hover:bg-white dark:hover:bg-white/10" aria-label="Close source">
               <CloseIcon />
             </button>
           </div>
-          <div className="space-y-3 overflow-y-auto p-4 text-sm">
+          <div className="nice-scroll space-y-3 overflow-y-auto px-5 pb-5 text-sm">
             <div className="flex flex-wrap gap-2 text-xs">
-              <span className="rounded-md bg-slate-100 px-2 py-1 dark:bg-slate-800">Page {source.page_number}</span>
-              {source.section_title && <span className="rounded-md bg-slate-100 px-2 py-1 dark:bg-slate-800">{source.section_title}</span>}
-              <span className="rounded-md bg-slate-100 px-2 py-1 dark:bg-slate-800">Relevance {source.score.toFixed(3)}</span>
+              <span className="rounded-md border border-lavender-3 bg-white px-2 py-1 dark:border-white/15 dark:bg-white/10">Page {source.page_number}</span>
+              {source.section_title && <span className="rounded-md border border-lavender-3 bg-white px-2 py-1 dark:border-white/15 dark:bg-white/10">{source.section_title}</span>}
+              <span className="rounded-md border border-lavender-3 bg-white px-2 py-1 dark:border-white/15 dark:bg-white/10">Relevance {source.score.toFixed(3)}</span>
             </div>
-            <p className="whitespace-pre-wrap leading-relaxed text-slate-700 dark:text-slate-300">{source.snippet}{source.snippet.length >= 400 ? "…" : ""}</p>
+            <p className="whitespace-pre-wrap rounded-xl border border-lavender-3/80 bg-white p-4 leading-relaxed text-slate-700 dark:border-white/10 dark:bg-[#170d3d] dark:text-slate-200">{source.snippet}{source.snippet.length >= 400 ? "…" : ""}</p>
           </div>
         </aside>
       )}

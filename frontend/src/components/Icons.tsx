@@ -22,15 +22,19 @@ export const RefreshIcon = base(<><path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4M4 13a
 export const StopIcon = base(<rect x="6" y="6" width="12" height="12" rx="2" />);
 export const CloseIcon = base(<path d="M6 6l12 12M18 6 6 18" />);
 export const MenuIcon = base(<path d="M4 6h16M4 12h16M4 18h16" />);
+export const HistoryIcon = base(<><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5M12 7v5l3.5 2" /></>);
+export const SearchIcon = base(<><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></>);
+export const CheckIcon = base(<path d="m4.5 12.5 5 5 10-11" />);
+export const ShieldIcon = base(<><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6Z" /><path d="m9 12 2 2 4-4" /></>);
 
 export function Logo({ className = "" }: { className?: string }) {
   return (
     <div className={`flex items-center gap-2 ${className}`}>
-      <div className="grid h-8 w-8 place-items-center rounded-lg bg-indigo-600 text-white shadow-sm">
+      <div className="grid h-9 w-9 place-items-center rounded-lg bg-brand text-white">
         <DocIcon width={16} height={16} />
       </div>
       <div className="leading-tight">
-        <div className="text-sm font-semibold">Enterprise RAG</div>
+        <div className="text-[15px] font-bold tracking-tight">Enterprise RAG</div>
         <div className="text-[11px] text-slate-500 dark:text-slate-400">Knowledge assistant</div>
       </div>
     </div>

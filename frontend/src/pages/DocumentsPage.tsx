@@ -28,7 +28,7 @@ function ProcessingBar({ doc }: { doc: DocumentItem }) {
     <div className="mt-1.5 pl-7" aria-label={`Processing: ${doc.status}`}>
       <div className="flex max-w-xs gap-1">
         {STAGES.slice(0, 4).map((st, i) => (
-          <span key={st} title={st} className={`h-1.5 flex-1 rounded ${i <= idx ? "bg-indigo-500" : "bg-slate-200 dark:bg-slate-700"}`} />
+          <span key={st} title={st} className={`h-1.5 flex-1 rounded ${i <= idx ? "bg-brand" : "bg-slate-200 dark:bg-slate-700"}`} />
         ))}
       </div>
       <span className="text-[11px] capitalize text-slate-400">{STATUS_LABEL[doc.status] ?? doc.status}…</span>
@@ -176,21 +176,25 @@ export default function DocumentsPage() {
   const indexed = docs.filter((d) => d.status === "indexed");
 
   return (
-    <div className="h-full overflow-y-auto">
-      <div className="mx-auto max-w-6xl space-y-6 p-6">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-semibold">Document library</h1>
-            <p className="text-sm text-slate-500 dark:text-slate-400">
-              {indexed.length} indexed · {indexed.reduce((s, d) => s + d.chunk_count, 0)} chunks searchable
-            </p>
+    <div className="h-full overflow-y-auto bg-lavender/60 dark:bg-transparent">
+      <div className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6">
+        <div className="fade-up">
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <h1 className="text-2xl font-bold tracking-tight sm:text-[28px]">Document library</h1>
+              <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+                {indexed.length} indexed · {indexed.reduce((s, d) => s + d.chunk_count, 0)} chunks searchable
+                {docs.some((d) => BUSY.has(d.status)) && " · indexing in progress…"}
+              </p>
+            </div>
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Filter by name…"
+              aria-label="Filter documents by name"
+              className="w-full rounded-lg border border-lavender-3 bg-white px-4 py-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:border-brand focus:ring-4 focus:ring-brand/15 sm:w-64 dark:border-white/15 dark:bg-[#1d1147]"
+            />
           </div>
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Filter by name…"
-            className="w-56 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900"
-          />
         </div>
 
         <div
@@ -201,14 +205,16 @@ export default function DocumentsPage() {
           onDragLeave={() => setDrag(false)}
           onDrop={onDrop}
           onClick={() => fileRef.current?.click()}
-          className={`cursor-pointer rounded-2xl border-2 border-dashed p-8 text-center transition ${
-            drag ? "border-indigo-500 bg-indigo-50 dark:bg-indigo-500/10" : "border-slate-300 hover:border-indigo-400 dark:border-slate-700"
+          className={`cursor-pointer rounded-2xl border-2 border-dashed bg-lavender p-8 text-center transition dark:bg-brand/15 ${
+            drag
+              ? "scale-[1.01] border-brand bg-lavender-2 shadow-lg shadow-brand/10 dark:bg-brand/25"
+              : "border-lavender-3 hover:border-brand/60 hover:shadow-md hover:shadow-brand/5 dark:border-white/20"
           }`}
         >
-          <div className="mx-auto grid h-11 w-11 place-items-center rounded-xl bg-indigo-100 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-400">
-            <UploadIcon />
+          <div className="mx-auto grid h-12 w-12 place-items-center rounded-xl bg-lavender-2 text-brand dark:bg-brand/40 dark:text-white">
+            <UploadIcon width={22} height={22} />
           </div>
-          <p className="mt-3 text-sm font-medium">{uploading ? "Uploading…" : "Drop files here or click to browse"}</p>
+          <p className="mt-4 text-[15px] font-semibold">{uploading ? "Uploading…" : "Drop files here or click to browse"}</p>
           <p className="mt-1 text-xs text-slate-500">
             PDF, TXT, Markdown or DOCX ·{" "}
             {isAdmin
@@ -238,7 +244,7 @@ export default function DocumentsPage() {
           </div>
         )}
 
-        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+        <div className="overflow-x-auto rounded-2xl border border-lavender-3/80 bg-white shadow-sm shadow-brand/5 dark:border-white/10 dark:bg-[#1d1147]">
           {loading ? (
             <div>
               <SkeletonRows />
@@ -246,7 +252,7 @@ export default function DocumentsPage() {
             </div>
           ) : (
           <table className="w-full text-sm">
-            <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500 dark:bg-slate-800/50">
+            <thead className="bg-lavender text-left text-xs uppercase tracking-wide text-slate-600 dark:bg-brand/25 dark:text-slate-300">
               <tr>
                 <th className="px-4 py-3 font-medium">Name</th>
                 <th className="hidden px-4 py-3 font-medium sm:table-cell">Size</th>
@@ -258,7 +264,7 @@ export default function DocumentsPage() {
                 <th className="px-4 py-3" />
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+            <tbody className="divide-y divide-slate-100 dark:divide-white/10">
               {filtered.length === 0 && (
                 <tr>
                   <td colSpan={8} className="px-4 py-10 text-center text-slate-500">
@@ -269,12 +275,14 @@ export default function DocumentsPage() {
                 </tr>
               )}
               {filtered.map((d) => (
-                <tr key={d.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                <tr key={d.id} className="transition hover:bg-lavender/60 dark:hover:bg-white/5">
                   <td className="px-4 py-3">
-                    <div className="flex items-center gap-2.5">
-                      <DocIcon className="shrink-0 text-slate-400" />
+                    <div className="flex items-center gap-3">
+                      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-lavender-2 text-brand dark:bg-brand/25 dark:text-[#b7a6ff]">
+                        <DocIcon width={16} height={16} />
+                      </span>
                       {canManage(d) ? (
-                        <button onClick={() => openDetail(d)} className="truncate text-left font-medium hover:text-indigo-600 hover:underline" title="View document details">
+                        <button onClick={() => openDetail(d)} className="truncate text-left font-medium hover:text-brand hover:underline" title="View document details">
                           {d.filename}
                         </button>
                       ) : (
@@ -305,7 +313,15 @@ export default function DocumentsPage() {
                     <StatusBadge doc={d} />
                   </td>
                   <td className="px-4 py-3">
-                    <span className="inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600 ring-1 ring-inset ring-slate-500/20 dark:bg-slate-800 dark:text-slate-300">
+                    <span
+                      className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset ${
+                        scopeBadge(d) === "Mine"
+                          ? "bg-lavender text-brand ring-brand/20 dark:bg-brand/20 dark:text-[#c9bcff]"
+                          : scopeBadge(d) === "Shared"
+                            ? "bg-lavender text-slate-600 ring-lavender-3 dark:bg-brand/25 dark:text-slate-200 dark:ring-white/15"
+                            : "bg-slate-100 text-slate-600 ring-slate-500/20 dark:bg-white/10 dark:text-slate-300"
+                      }`}
+                    >
                       {scopeBadge(d)}
                     </span>
                   </td>
@@ -315,7 +331,7 @@ export default function DocumentsPage() {
                         value={d.visibility}
                         disabled={pending.has(d.id)}
                         onChange={(e) => changeVisibility(d, e.target.value as DocumentItem["visibility"])}
-                        className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs outline-none focus:border-indigo-500 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900"
+                        className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs outline-none focus:border-brand disabled:opacity-40 dark:border-white/15 dark:bg-[#1d1147]"
                         title="Who can retrieve this document in chat"
                       >
                         <option value="all">Everyone</option>
@@ -330,7 +346,7 @@ export default function DocumentsPage() {
                       <button
                         onClick={() => reindex(d)}
                         disabled={BUSY.has(d.status) || pending.has(d.id)}
-                        className="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-slate-800"
+                        className="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-white/10"
                         title={BUSY.has(d.status) ? "Indexing in progress" : "Re-index"} aria-label={`Re-index ${d.filename}`}
                       >
                         <RefreshIcon width={16} height={16} />
@@ -354,16 +370,16 @@ export default function DocumentsPage() {
       </div>
       {detail && (
         <div className="fixed inset-0 z-40 flex justify-end bg-slate-900/40" onClick={() => setDetail(null)}>
-          <div className="flex h-full w-full max-w-md flex-col bg-white shadow-2xl dark:bg-slate-900" onClick={(e) => e.stopPropagation()}>
-            <div className="border-b border-slate-200 p-5 dark:border-slate-800">
+          <div className="panel-in flex h-full w-full max-w-md flex-col bg-white shadow-2xl sm:rounded-l-3xl dark:bg-[#1d1147]" onClick={(e) => e.stopPropagation()}>
+            <div className="border-b border-lavender-2 bg-lavender p-5 dark:border-white/10 dark:bg-brand/20">
               <div className="text-xs font-medium uppercase tracking-wide text-slate-500">Document</div>
               <div className="truncate font-semibold">{detail.filename}</div>
               <div className="mt-2 flex flex-wrap gap-2 text-xs text-slate-500">
-                <span className="rounded-md bg-slate-100 px-2 py-1 dark:bg-slate-800">{detail.status}</span>
-                <span className="rounded-md bg-slate-100 px-2 py-1 dark:bg-slate-800">{detail.chunk_count} chunks</span>
-                <span className="rounded-md bg-slate-100 px-2 py-1 dark:bg-slate-800">cited {detail.times_cited}×</span>
-                <span className="rounded-md bg-slate-100 px-2 py-1 dark:bg-slate-800">{formatSize(detail.file_size)}</span>
-                <span className="rounded-md bg-slate-100 px-2 py-1 dark:bg-slate-800" title={new Date(detail.upload_time).toLocaleString()}>
+                <span className="rounded-md bg-slate-100 px-2 py-1 dark:bg-white/10">{detail.status}</span>
+                <span className="rounded-md bg-slate-100 px-2 py-1 dark:bg-white/10">{detail.chunk_count} chunks</span>
+                <span className="rounded-md bg-slate-100 px-2 py-1 dark:bg-white/10">cited {detail.times_cited}×</span>
+                <span className="rounded-md bg-slate-100 px-2 py-1 dark:bg-white/10">{formatSize(detail.file_size)}</span>
+                <span className="rounded-md bg-slate-100 px-2 py-1 dark:bg-white/10" title={new Date(detail.upload_time).toLocaleString()}>
                   uploaded {relativeDate(detail.upload_time)}
                 </span>
               </div>
@@ -385,7 +401,7 @@ export default function DocumentsPage() {
                       .then((d) => { setDetail({ ...detail, visibility: d.visibility }); toast("ok", `Visibility: ${v.replace("_", " ")}`); load(); })
                       .catch((err) => toast("err", (err as Error).message));
                   }}
-                  className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900"
+                  className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm outline-none focus:border-brand dark:border-white/15 dark:bg-[#1d1147]"
                 >
                   <option value="all">Everyone</option>
                   <option value="admin_only">Admins only</option>
@@ -395,11 +411,11 @@ export default function DocumentsPage() {
               )}
               {detail.error_message && <p className="mt-2 text-xs text-red-600 dark:text-red-400">{detail.error_message}</p>}
             </div>
-            <div className="flex-1 space-y-2 overflow-y-auto p-5">
+            <div className="nice-scroll flex-1 space-y-2 overflow-y-auto p-5">
               <h3 className="text-sm font-semibold">Chunk preview</h3>
               {detail.chunks.length === 0 && <p className="text-sm text-slate-500">No chunks yet.</p>}
               {detail.chunks.map((c) => (
-                <div key={c.id} className="rounded-xl border border-slate-200 p-3 text-sm dark:border-slate-800">
+                <div key={c.id} className="rounded-xl border border-slate-200 p-3 text-sm dark:border-white/10">
                   <div className="mb-1 text-xs text-slate-500">{c.id} · p.{c.page_number}{c.section_title ? ` · ${c.section_title}` : ""}</div>
                   <p className="line-clamp-4 text-slate-600 dark:text-slate-400">{c.text}</p>
                 </div>

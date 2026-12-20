@@ -119,3 +119,81 @@ def test_provider_down_gives_503_not_crash(client, admin_headers, monkeypatch):
     r = client.post("/api/chat", json={"message": "annual leave?"}, headers=admin_headers)
     assert r.status_code == 503
     assert "Ollama" in r.json()["detail"]
+
+
+def _seed_conversations(titles, email="admin@example.com"):
+    """Insert conversations for a user, oldest first in `titles`."""
+    from datetime import timedelta
+
+    from sqlmodel import Session, select
+
+    from backend.app.database import get_engine
+    from backend.app.models import Conversation, User, utcnow
+
+    base = utcnow() - timedelta(days=30)
+    ids = []
+    with Session(get_engine()) as session:
+        admin = session.exec(select(User).where(User.email == email)).one()
+        for i, title in enumerate(titles):
+            conv = Conversation(user_id=admin.id, title=title,
+                                created_at=base + timedelta(minutes=i),
+                                updated_at=base + timedelta(minutes=i))
+            session.add(conv)
+            session.commit()
+            session.refresh(conv)
+            ids.append(conv.id)
+    return ids
+
+
+def test_conversation_list_pagination(client, admin_headers):
+    # Fresh user so earlier tests' conversations cannot pollute the pages.
+    from backend.tests.conftest import login
+
+    client.post("/api/auth/register",
+                json={"email": "pager@example.com", "password": "Password123"})
+    admin_headers = login(client, "pager@example.com", "Password123")
+    titles = [f"pagination probe {i}" for i in range(5)]
+    _seed_conversations(titles, email="pager@example.com")
+    # Newest first, page by page; pages must not overlap or skip.
+    page1 = client.get("/api/chat/conversations?limit=2&offset=0", headers=admin_headers).json()
+    page2 = client.get("/api/chat/conversations?limit=2&offset=2", headers=admin_headers).json()
+    assert [c["title"] for c in page1] == ["pagination probe 4", "pagination probe 3"]
+    assert [c["title"] for c in page2] == ["pagination probe 2", "pagination probe 1"]
+    # No parameters: same list shape as before (backward compatible).
+    default = client.get("/api/chat/conversations", headers=admin_headers)
+    assert default.status_code == 200 and isinstance(default.json(), list)
+    assert default.json()[0]["title"] == "pagination probe 4"
+    # Bounds are enforced, not silently ignored.
+    assert client.get("/api/chat/conversations?limit=0", headers=admin_headers).status_code == 422
+    assert client.get("/api/chat/conversations?limit=101", headers=admin_headers).status_code == 422
+    assert client.get("/api/chat/conversations?offset=-1", headers=admin_headers).status_code == 422
+
+
+def test_conversation_feedback_scoped_to_conversation(client, admin_headers):
+    """Opening a conversation returns only its own messages' ratings."""
+    from sqlmodel import Session, select
+
+    from backend.app.database import get_engine
+    from backend.app.models import Feedback, Message, Trace, User
+    from backend.tests.conftest import login
+
+    client.post("/api/auth/register",
+                json={"email": "rater@example.com", "password": "Password123"})
+    admin_headers = login(client, "rater@example.com", "Password123")
+    conv_a, conv_b = _seed_conversations(["feedback scope A", "feedback scope B"],
+                                         email="rater@example.com")
+    with Session(get_engine()) as session:
+        admin = session.exec(select(User).where(User.email == "rater@example.com")).one()
+        for conv_id, trace_id, rating in [(conv_a, "trace-scope-a", "up"),
+                                          (conv_b, "trace-scope-b", "down")]:
+            session.add(Trace(id=trace_id, user_id=admin.id, query="q", generated_answer="a"))
+            session.flush()  # feedback.trace_id is a FK: trace row first
+            session.add(Message(conversation_id=conv_id, role="assistant",
+                                content="answer", trace_id=trace_id))
+            session.add(Feedback(user_id=admin.id, trace_id=trace_id, rating=rating))
+        session.commit()
+
+    detail = client.get(f"/api/chat/conversations/{conv_a}", headers=admin_headers).json()
+    assert [(m["trace_id"], m["feedback"]) for m in detail["messages"]] == [("trace-scope-a", "up")]
+    detail_b = client.get(f"/api/chat/conversations/{conv_b}", headers=admin_headers).json()
+    assert [(m["trace_id"], m["feedback"]) for m in detail_b["messages"]] == [("trace-scope-b", "down")]

@@ -6,7 +6,7 @@ import uuid
 from datetime import datetime
 from typing import Dict, List, Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlmodel import Session, select
@@ -87,9 +87,20 @@ def _save_turn(conv_id: int, question: str, answer: str, trace_id: str, citation
 
 
 @router.get("/conversations", response_model=List[ConversationOut])
-def list_conversations(user: User = Depends(get_current_user), session: Session = Depends(get_session)):
+def list_conversations(limit: int = Query(default=50, ge=1, le=100),
+                       offset: int = Query(default=0, ge=0),
+                       user: User = Depends(get_current_user),
+                       session: Session = Depends(get_session)):
+    """Newest-first page of the user's conversations.
+
+    Paginated so chat history stays fast as it grows: the sidebar loads
+    the first page and fetches older pages on demand ("load more").
+    Response shape is unchanged (a plain list), so older clients that
+    pass no parameters simply get the newest 50.
+    """
     rows = session.exec(select(Conversation).where(Conversation.user_id == user.id)
-                        .order_by(Conversation.updated_at.desc())).all()
+                        .order_by(Conversation.updated_at.desc(), Conversation.id.desc())
+                        .limit(limit).offset(offset)).all()
     return [ConversationOut(**c.model_dump()) for c in rows]
 
 
@@ -100,8 +111,14 @@ def get_conversation(conversation_id: int, user: User = Depends(get_current_user
     if not conv or conv.user_id != user.id:
         raise HTTPException(status_code=404, detail="Conversation not found")
     msgs = session.exec(select(Message).where(Message.conversation_id == conv.id).order_by(Message.id)).all()
-    ratings = {f.trace_id: f.rating for f in session.exec(
-        select(Feedback).where(Feedback.user_id == user.id)).all()}
+    # Only this conversation's ratings — not every Feedback row the user
+    # has ever left (that made opening history slower as feedback grew).
+    trace_ids = [m.trace_id for m in msgs if m.trace_id]
+    ratings = {}
+    if trace_ids:
+        ratings = {f.trace_id: f.rating for f in session.exec(
+            select(Feedback).where(Feedback.user_id == user.id,
+                                   Feedback.trace_id.in_(trace_ids))).all()}
     return ConversationDetail(**conv.model_dump(),
                               messages=[_msg_out(m, ratings.get(m.trace_id)) for m in msgs])
 

@@ -23,7 +23,7 @@ export function WakingNotice({ className = "" }: { className?: string }) {
   return (
     <div
       role="status"
-      className={`rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-500/10 dark:text-amber-200 ${className}`}
+      className={`rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-500/25 dark:bg-amber-500/10 dark:text-amber-200 ${className}`}
     >
       Still loading — the free demo server may be waking up (it sleeps when idle and can take
       about a minute). Nothing is broken; please give it a moment.
